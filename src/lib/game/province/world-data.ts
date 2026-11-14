@@ -228,4 +228,8 @@ export const INVASION = {
   prosperityLossPerBuilding: 8,
   prosperityLossPerCivilian: 12,
   intervalMs: 8 * 60 * 1000,
+  // Durée maximale d'un raid : sans résolution (raiders tous abattus), la
+  // meute se replie — le village n'est pas rasé indéfiniment quand personne
+  // ne peut défendre (ex : serveur démarré sans joueur actif).
+  maxDurationMs: 4 * 60 * 1000,
 }

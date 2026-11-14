@@ -104,9 +104,13 @@ async function waitEvent(result, ev, pred = () => true, timeoutMs = 6000) {
 
 // ── Gestion du processus world-sim ──
 import { spawn, execSync } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+const SIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../mini-services/world-sim')
+const BUN_BIN = process.execPath?.endsWith('bun') ? process.execPath : 'bun'
 function startSim() {
-  const child = spawn('bun', ['index.ts'], {
-    cwd: '/home/z/my-project/mini-services/world-sim',
+  const child = spawn(BUN_BIN, ['index.ts'], {
+    cwd: SIM_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout.on('data', (d) => { if (process.env.SIM_VERBOSE) process.stdout.write(`[sim] ${d}`) })
@@ -125,7 +129,8 @@ async function waitSimReady(maxMs = 15000) {
   return false
 }
 function killSim(child) {
-  try { execSync('pkill -TERM -f "bun index.ts" || true') } catch {}
+  // Matche aussi `bun --hot index.ts` (mode dev), pas seulement `bun index.ts`
+  try { execSync('pkill -TERM -f "index\\.ts" || true') } catch {}
   try { child?.kill('SIGTERM') } catch {}
   return sleep(1200)
 }
@@ -224,12 +229,12 @@ async function main() {
 
   // ── T5 : Mort définitive d'un PNJ (victime vivante choisie dynamiquement) ──
   console.log('\n— T5 Mort définitive d’un PNJ —')
+  // La mort est définitive : une liste codée en dur peut être entièrement
+  // morte après plusieurs campagnes de tests. On préfère un candidat connu
+  // encore vivant, sinon n'importe quel civil vivant du village.
   const candidates = ['npc_bruno', 'npc_anna', 'npc_sylvin', 'npc_pierrette', 'npc_helene', 'npc_eldwin']
-  const welcomeNpcs = (await waitEvent(c1, 'snapshot', () => true, 3000)) ? c1.welcome.npcs : c1.welcome.npcs
-  const victim = candidates.find((id) => {
-    const n = c1.welcome.npcs.find((x) => x.id === id)
-    return n && n.ls !== 'DEAD'
-  })
+  const aliveCivilians = (c1.welcome?.npcs ?? []).filter((x) => x.ls !== 'DEAD' && !x.guard)
+  const victim = candidates.find((id) => aliveCivilians.some((x) => x.id === id)) ?? aliveCivilians[0]?.id
   ok(!!victim, `victime sélectionnée parmi les PNJ vivants : ${victim}`)
   const killRes = await admin(c1, 'kill_npc', { id: victim })
   ok(!!killRes?.data && killRes.data.lifeState === 'DEAD', `kill_npc exécuté (${killRes?.data?.lifeState ?? killRes?.data?.error ?? 'sans réponse'})`)

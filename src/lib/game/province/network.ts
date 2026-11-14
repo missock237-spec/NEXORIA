@@ -77,7 +77,6 @@ class ProvinceNetwork {
 
   private listeners = new Set<() => void>()
   private moveSeq = 1
-  private welcomeResolve: (() => void) | null = null
   private currentConnect: Promise<void> | null = null
   private pendingCharacterId: string | null = null
 
@@ -110,13 +109,12 @@ class ProvinceNetwork {
       })
       this.socket = socket
       const done = () => {
-        if (this.welcomeResolve) {
-          this.welcomeResolve()
-          this.welcomeResolve = null
-        }
+        // Résout la promesse de connexion (idempotent : resolve() après la
+        // première fois est un no-op). L'ancien code se ré-entrelaçait via
+        // this.welcomeResolve = done → récursion infinie (stack overflow).
+        resolve()
         this.notify()
       }
-      this.welcomeResolve = done
 
       socket.on('connect', () => {
         console.log('[province-net] connecté — envoi de hello')

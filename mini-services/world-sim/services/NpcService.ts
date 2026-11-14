@@ -4,7 +4,7 @@
 // un PNJ mort ne respawn JAMAIS. Ses conséquences persistent dans le monde.
 
 import { DAY_LENGTH_S, VILLAGE } from '../../../src/lib/game/province/world-data'
-import { prisma } from '../persistence'
+import { prisma, writeSafe } from '../persistence'
 import type { MonsterEnt, NpcEnt } from '../protocol'
 import type { GameServer } from '../GameServer'
 
@@ -43,6 +43,34 @@ export class NpcService {
   }
 
   private tickCivilian(n: NpcEnt, dt: number, now: number, t: number, threat: MonsterEnt | null) {
+    // Invasion : les civils rentrent chez eux et S'ABRITENT (à l'intérieur,
+    // un PNJ est hors de portée des raiders). Le village garde ses habitants
+    // même quand personne ne peut défendre ; les dégâts se portent sur les
+    // bâtiments (reconstructibles) et les gardes, pas sur les familles.
+    if (this.gs.event.hasActiveInvasion()) {
+      if (n.state !== 'shelter') {
+        n.state = 'shelter'
+        n.memory.push(`jour ${this.gs.world.dayCount} : invasion — abri chez soi`)
+        n.dirty = true
+      }
+      const d = Math.hypot(n.homeX - n.x, n.homeZ - n.z)
+      if (d < 2) {
+        if (!n.inside) n.dirty = true
+        n.inside = true
+        n.x = n.homeX
+        n.z = n.homeZ
+      } else {
+        this.moveTo(n, n.homeX, n.homeZ, WALK_FLEE, dt)
+      }
+      return
+    }
+    if (n.state === 'shelter') {
+      // fin de l'invasion : reprise des routines normales
+      n.state = 'idle'
+      n.inside = false
+      n.dirty = true
+    }
+
     // Deuil : la famille d'un PNJ mort reste au domicile pendant 2 jours en jeu
     if (n.griefUntil > 0) {
       if (now < n.griefUntil) {
@@ -211,13 +239,17 @@ export class NpcService {
     const day = this.gs.world.dayCount
     const tod = this.gs.world.timeOfDay
 
-    // 1) enregistrement irréversible en base
-    void prisma.npcDeath.create({
-      data: { npcId: n.id, npcName: n.name, killer, cause, dayCount: day, timeOfDay: tod },
-    })
-    void prisma.npc.update({
-      where: { id: n.id },
-      data: { lifeState: 'DEAD', hp: 0, x: n.x, z: n.z, memoryJson: JSON.stringify(n.memory.slice(-40)) },
+    // 1) enregistrement irréversible en base — DURABLE : l'acte de décès et
+    // l'état du PNJ passent par writeSafe (3 tentatives + log d'erreur).
+    // Un `void` nu perdait l'acte en cas d'échec SQLite (mort sans trace).
+    void writeSafe(`npcDeath:${n.id}`, async () => {
+      await prisma.npcDeath.create({
+        data: { npcId: n.id, npcName: n.name, killer, cause, dayCount: day, timeOfDay: tod },
+      })
+      await prisma.npc.update({
+        where: { id: n.id },
+        data: { lifeState: 'DEAD', hp: 0, x: n.x, z: n.z, memoryJson: JSON.stringify(n.memory.slice(-40)) },
+      })
     })
 
     // 2) la famille réagit (deuil 2 jours en jeu)

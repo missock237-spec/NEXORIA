@@ -29,7 +29,38 @@ DATABASE, ASSET_PIPELINE, OPTIMIZATION, TESTING, REALISATION_VERTICAL_SLICE).
 
 ---
 
-## Démarrage rapide
+## Lancer le jeu (jeu web jouable, 2 terminaux)
+
+Prérequis : [Node.js](https://nodejs.org) + [Bun](https://bun.sh), Python 3 (optionnel : génération du monde).
+
+```bash
+# 1) Installation (une fois) :
+bun install
+bunx prisma db push          # crée la base SQLite prisma/db/nexoria.db
+
+# 2) Terminal A — serveur de jeu web (port 3000) :
+bun run dev                  # → http://localhost:3000
+
+# 3) Terminal B — serveur de simulation du monde (port 3003) :
+cd mini-services/world-sim && bun run dev
+```
+
+Puis ouvrez **http://localhost:3000** : créer un compte → créer son héros
+(race, apparence 3D, classe) → village d'assignation → « ⚔ Province de Solmère »
+(monde MMO persistant). Sans le terminal B, tout le jeu solo (arènes, Suprêmes)
+fonctionne ; la Province affiche « hors ligne » jusqu'au démarrage du sim.
+
+La base est **ignorée par git** : au premier boot, le world-sim sème le monde
+automatiquement (16 PNJ, 25 bâtiments, donjon, jour 1 — 08:00). Pour remettre
+le monde à neuf : `bun scripts/reset_dev_world.ts`.
+
+Tests :
+```bash
+bun scripts/test_world_sim.mjs       # monde persistant — 51 assertions
+python3 scripts/test_arenas_api.py   # arènes & anti-triche — 40 assertions (jeu web lancé)
+```
+
+## Démarrage rapide (génération procédurale du monde)
 
 ```bash
 # Tout générer (≈ 3-6 min) :

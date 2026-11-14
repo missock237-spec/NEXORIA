@@ -39,6 +39,23 @@ export class EventService {
       [...this.gs.players.values()].some((p) => p.connected) // au moins un témoin
     ) {
       this.startInvasion('WORLD_AGENT')
+      return
+    }
+
+    // Chronomètre du raid : au-delà de la durée maximale, les raiders se
+    // replient (sinon une invasion sans défenseurs rase le village entier).
+    const ev = this.activeInvasion
+    if (ev && now - ev.startedAt > INVASION.maxDurationMs) {
+      let retreated = 0
+      for (const m of [...this.gs.monsters.values()]) {
+        if (m.raider && m.eventId === ev.id && !m.dead) {
+          this.gs.monsters.delete(m.id)
+          retreated++
+        }
+      }
+      ev.consequences.push(`raid chronométré : ${retreated} raiders se replient`)
+      this.gs.broadcast('toast', { msg: 'Les raiders se replient dans la brume…', kind: 'info' })
+      this.endInvasion('conclue')
     }
   }
 

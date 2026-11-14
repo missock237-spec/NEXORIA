@@ -58,7 +58,7 @@ export interface QuestState {
   createdAt: number
 }
 
-export type NpcAiState = 'idle' | 'wander' | 'goWork' | 'work' | 'goHome' | 'sleep' | 'flee' | 'fight' | 'grief'
+export type NpcAiState = 'idle' | 'wander' | 'goWork' | 'work' | 'goHome' | 'sleep' | 'flee' | 'fight' | 'grief' | 'shelter'
 
 export interface NpcEnt {
   id: string

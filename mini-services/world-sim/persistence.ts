@@ -157,7 +157,7 @@ export async function loadOrSeedWorld(): Promise<{
 // SÉQUENTIELLE et SÛRE : un flag dirty n'est baissé QUE si l'écriture a
 // réussi (3 tentatives). Sinon il reste levé pour la prochaine passe —
 // aucun état critique n'est jamais perdu (verrous SQLite compris).
-async function writeSafe(label: string, fn: () => Promise<unknown>): Promise<boolean> {
+export async function writeSafe(label: string, fn: () => Promise<unknown>): Promise<boolean> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       await fn()
