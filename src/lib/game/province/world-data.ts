@@ -233,3 +233,104 @@ export const INVASION = {
   // ne peut défendre (ex : serveur démarré sans joueur actif).
   maxDurationMs: 4 * 60 * 1000,
 }
+
+// ═══════════════════════════════════════════════════════════════
+// QUÊTES, EFFETS, MONSTRES ALÉATOIRES, ÉVOLUTION, REMPLACEMENT PNJ
+// Définitions partagées client/serveur (auto-contenu, aucun import).
+// ═══════════════════════════════════════════════════════════════
+
+// ── Classement des quêtes — F (facile) → S (haut risque) ──
+// Multiplicateurs appliqués aux récompenses de base ; minLevel = condition
+// d'activation minimale du personnage pour ce rang.
+export type QuestRankId = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S'
+export const QUEST_RANKS: Record<QuestRankId, {
+  order: number; label: string; color: string; minLevel: number
+  goldMult: number; xpMult: number; prosperityBonus: number
+}> = {
+  F: { order: 1, label: 'Facile',      color: '#9aa2ad', minLevel: 1,  goldMult: 1.0,  xpMult: 1.0,  prosperityBonus: 1 },
+  E: { order: 2, label: 'Simple',      color: '#7ad87a', minLevel: 1,  goldMult: 1.6,  xpMult: 1.5,  prosperityBonus: 2 },
+  D: { order: 3, label: 'Modéré',      color: '#8ac8ff', minLevel: 2,  goldMult: 2.4,  xpMult: 2.2,  prosperityBonus: 3 },
+  C: { order: 4, label: 'Éprouvant',   color: '#c8a0ff', minLevel: 3,  goldMult: 3.5,  xpMult: 3.2,  prosperityBonus: 5 },
+  B: { order: 5, label: 'Périlleux',   color: '#ffb84a', minLevel: 4,  goldMult: 5.0,  xpMult: 4.6,  prosperityBonus: 8 },
+  A: { order: 6, label: 'Mortel',      color: '#ff7a30', minLevel: 5,  goldMult: 7.5,  xpMult: 7.0,  prosperityBonus: 12 },
+  S: { order: 7, label: 'Haut risque', color: '#e84a3a', minLevel: 7,  goldMult: 12.0, xpMult: 11.0, prosperityBonus: 20 },
+}
+
+// ── Effets (buffs/débuffs) — appliqués et expirés par le serveur ──
+export const EFFECTS: Record<string, {
+  id: string; name: string; icon: string; kind: 'buff' | 'debuff'
+  mods?: { atk?: number; atkMag?: number; def?: number; speed?: number }
+  dot?: { dmg: number; everyMs: number }
+  regen?: { hp: number; everyMs: number }
+  durationMs: number
+}> = {
+  saignement: { id: 'saignement', name: 'Saignement', icon: '🩸', kind: 'debuff', dot: { dmg: 2, everyMs: 1000 }, durationMs: 6000 },
+  poison: { id: 'poison', name: 'Poison', icon: '☠️', kind: 'debuff', dot: { dmg: 1, everyMs: 1200 }, durationMs: 8000 },
+  brulure: { id: 'brulure', name: 'Brûlure', icon: '🔥', kind: 'debuff', dot: { dmg: 3, everyMs: 1500 }, durationMs: 6000 },
+  gel: { id: 'gel', name: 'Gel', icon: '❄️', kind: 'debuff', mods: { speed: 0.7 }, durationMs: 5000 },
+  faiblesse: { id: 'faiblesse', name: 'Faiblesse', icon: '💤', kind: 'debuff', mods: { atk: 0.85 }, durationMs: 7000 },
+  benediction: { id: 'benediction', name: 'Bénédiction de Solmère', icon: '✨', kind: 'buff', mods: { atk: 1.15, def: 1.1 }, durationMs: 180000 },
+  banquet: { id: 'banquet', name: 'Banquet de l’auberge', icon: '🍲', kind: 'buff', regen: { hp: 3, everyMs: 1500 }, durationMs: 60000 },
+  inspiration: { id: 'inspiration', name: 'Inspiration du barde', icon: '🎵', kind: 'buff', mods: { atkMag: 1.2 }, durationMs: 120000 },
+}
+
+// ── Monstres aléatoires — variantes générées par le spawner du monde ──
+// Les typeId restent dans la famille rendue par le client (rodeur) ;
+// la variante change le nom, les stats et l'effet infligé.
+export const MONSTER_VARIANTS: {
+  prefix: string; levelDelta: number; hpMult: number; dmgMult: number; spdMult: number
+  affinity: string | null; weight: number
+}[] = [
+  { prefix: 'Rôdeur',            levelDelta: 0,  hpMult: 1.0,  dmgMult: 1.0,  spdMult: 1.0,  affinity: null,        weight: 40 },
+  { prefix: 'Rôdeur Écarlate',   levelDelta: 1,  hpMult: 1.3,  dmgMult: 1.2,  spdMult: 1.05, affinity: 'saignement', weight: 18 },
+  { prefix: 'Rôdeur Cendré',     levelDelta: 1,  hpMult: 1.15, dmgMult: 1.3,  spdMult: 1.0,  affinity: 'brulure',    weight: 14 },
+  { prefix: 'Rôdeur Venimeux',   levelDelta: 1,  hpMult: 1.1,  dmgMult: 1.1,  spdMult: 1.1,  affinity: 'poison',     weight: 14 },
+  { prefix: 'Rôdeur Glacé',      levelDelta: 2,  hpMult: 1.25, dmgMult: 1.15, spdMult: 0.9,  affinity: 'gel',        weight: 8 },
+  { prefix: 'Rôdeur Spectral',   levelDelta: 2,  hpMult: 0.9,  dmgMult: 1.35, spdMult: 1.2,  affinity: 'faiblesse',  weight: 6 },
+]
+
+// Zones d'apparition sauvage (hors village, hors Pierrefont) — tirage aléatoire
+export const WILD_ZONES = [
+  { x: FOREST.x, z: FOREST.z, r: FOREST.radius },
+  { x: -60, z: -90, r: 40 },
+  { x: 100, z: -80, r: 45 },
+  { x: 120, z: 60, r: 35 },
+  { x: -40, z: 110, r: 30 },
+]
+
+// ── Évolution des monstres ──
+// Condition 1 : le monstre a abattu au moins EVOLVE_KILLS joueurs ou PNJ.
+// Condition 2 : il est au seuil de la mort (coup fatal reçu) OU en danger
+// réel de mort (EVOLVE_DANGER_HP % PV restants au plus). Les deux réunies →
+// il évolue : TOUTES ses capacités ×1.3 et son apparence change.
+export const EVOLUTION = {
+  killsRequired: 20,
+  dangerHpRatio: 0.15,   // ≤ 15 % des PV = danger réel de mort
+  statMult: 1.3,         // +30 % sur chaque capacité
+  healOnEvolveRatio: 0.5, // revient avec la moitié de ses nouveaux PV
+  maxEvoStage: 1,
+}
+
+// ── Mise à niveau des compétences (points gagnés à chaque niveau) ──
+export const UPGRADES = {
+  pointsPerLevel: 2,
+  pv: { per: 10, label: 'Points de vie max', icon: '❤️' },   // +10 PV max par point
+  mp: { per: 8, label: 'Mana max', icon: '💧' },             // +8 MP max par point
+  atk: { per: 2, label: 'Attaque', icon: '⚔️' },             // +2 attaque par point
+  def: { per: 1, label: 'Défense', icon: '🛡️' },            // +1 défense par point
+}
+
+// ── Remplacement des PNJ — la mort définitive ouvre une place ──
+// Un nouveau venu reprend le métier du défunt après REPLACEMENT_DAYS jours en jeu.
+export const NPC_REPLACEMENT = {
+  days: 2, // jours en jeu (TIME_SCALE 60 → ~48 min réelles)
+  pool: [
+    'Marle Fontegrise', 'Tobin Champverseur', 'Ysaure Pierrevive', 'Gaule Breuilmain',
+    'Rovan Sillages', 'Élise Brindbois', 'Bastien Ferretincelle', 'Odric Longueveille',
+    'Maëlle Ruchedore', 'Corvin Pasdeleaup', 'Selune Voieclaire', 'Harden Tressefer',
+  ],
+  ages: [22, 26, 31, 35, 39, 44, 48, 53],
+}
+
+// Récompenses de base des quêtes (multipliées par le rang)
+export const QUEST_BASE = { gold: 12, xp: 30 }

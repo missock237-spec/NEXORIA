@@ -3,7 +3,7 @@
 // fuite des civils, deuil des familles — et MORT DÉFINITIVE :
 // un PNJ mort ne respawn JAMAIS. Ses conséquences persistent dans le monde.
 
-import { DAY_LENGTH_S, VILLAGE } from '../../../src/lib/game/province/world-data'
+import { DAY_LENGTH_S, NPC_REPLACEMENT, TIME_SCALE, VILLAGE } from '../../../src/lib/game/province/world-data'
 import { prisma, writeSafe } from '../persistence'
 import type { MonsterEnt, NpcEnt } from '../protocol'
 import type { GameServer } from '../GameServer'
@@ -17,6 +17,7 @@ export class NpcService {
 
   tick(dt: number, now: number) {
     const t = this.gs.world.timeOfDay
+    this.tickReplacements(now)
     for (const n of this.gs.npcs.values()) {
       if (n.lifeState === 'DEAD') continue
 
@@ -159,8 +160,12 @@ export class NpcService {
         const dmg = Math.max(2, Math.round(14 + Math.random() * 6))
         m.hp -= dmg
         this.gs.broadcast('combat', { by: n.id, byName: n.name, target: m.id, targetName: m.name, dmg, kind: 'guard', killed: m.hp <= 0 })
-        if (m.hp <= 0) this.gs.combat.killMonster(m, `npc:${n.id}`)
-        else if (m.state === 'idle') {
+        if (m.hp <= 0) {
+          // ÉVOLUTION possible même contre les gardes : kills ≥ 20 + coup fatal
+          if (!this.gs.monster.maybeEvolveOnLethal(m, n.name)) {
+            this.gs.combat.killMonster(m, `npc:${n.id}`)
+          }
+        } else if (m.state === 'idle') {
           m.state = 'chase'
           m.targetKind = 'npc'
           m.targetId = n.id
@@ -272,8 +277,17 @@ export class NpcService {
       }
     }
 
+    // 3bis) la mort ouvre une place : un nouveau venu reprendra le métier
+    this.scheduleReplacement(n, day)
+
     // 4) conséquence événement si invasion active
     this.gs.event.onNpcDeathDuringEvent(n, killer)
+
+    // 4bis) comptage des victimes pour l'évolution des monstres
+    if (killer.startsWith('monster:')) {
+      const m = this.gs.monsters.get(killer.slice('monster:'.length))
+      if (m) this.gs.monster.onMonsterKill(m)
+    }
 
     // 5) les agents Gen3ia concernés reçoivent l'information
     this.gs.gen3ia.notifyDeath(n, killer, cause)
@@ -283,6 +297,101 @@ export class NpcService {
     this.gs.broadcast('chat', { from: 'Système', text: `☠ ${n.name} est mort (${cause}). Il ne reviendra jamais.`, at: Date.now() })
     this.gs.broadcast('toast', { msg: `${n.name} est mort — mort définitive.`, kind: 'death' })
     console.log(`[permadeath] ${n.id} ${n.name} — ${cause} (jour ${day})`)
+  }
+
+  // ── REMPLACEMENT — un nouveau PNJ arrive quand un habitant meurt à jamais ──
+  // La mort définitive reste IRREVERSIBLE : le défunt ne revient jamais.
+  // Mais le monde vit : après NPC_REPLACEMENT.days jours en jeu, un nouveau
+  // venu arrive et reprend le métier (et la maison) du défunt.
+  private pending = new Map<string, { at: number; source: NpcEnt }>()
+
+  private scheduleReplacement(n: NpcEnt, day: number) {
+    if (n.faction === 'solitaire') return // l'ermite n'a pas de successeur au village
+    if (this.pending.has(n.id)) return
+    const delayMs = NPC_REPLACEMENT.days * DAY_LENGTH_S / TIME_SCALE * 1000
+    this.pending.set(n.id, { at: Date.now() + delayMs, source: n })
+    console.log(`[permadeath] remplacement planifié pour ${n.profession ?? 'sans métier'} de ${n.name} (jour ${day})`)
+  }
+
+  /** Au boot : re-dérive les remplacements en attente depuis la persistance
+   * (la mort est en base, donc le rendez-vous du nouveau venu survit au
+   * redémarrage du serveur). Un mort DÉJÀ remplacé ne re-planifie pas. */
+  async scheduleFromPersistence() {
+    const dead = [...this.gs.npcs.values()].filter((n) => n.lifeState === 'DEAD' && n.faction !== 'solitaire')
+    if (!dead.length) return
+    const reps = await prisma.npc.findMany({ where: { id: { startsWith: 'npc_rep_' } } })
+    const delayMs = NPC_REPLACEMENT.days * DAY_LENGTH_S / TIME_SCALE * 1000
+    for (const d of dead) {
+      const alreadyReplaced = reps.some((r) => (r.buildingId ?? '∅') === (d.buildingId ?? '∅') && r.profession === d.profession)
+      if (!alreadyReplaced && !this.pending.has(d.id)) {
+        this.pending.set(d.id, { at: Date.now() + delayMs, source: d })
+      }
+    }
+    if (this.pending.size) console.log(`[permadeath] ${this.pending.size} remplacement(s) re-planifié(s) depuis la persistance`)
+  }
+
+  /** Avance l'horloge des remplacements (isolation de test / GM). */
+  forceReplacements(): number {
+    let n = 0
+    for (const p of this.pending.values()) p.at = Date.now()
+    void n
+    return this.pending.size
+  }
+
+  private tickReplacements(now: number) {
+    for (const [npcId, p] of [...this.pending]) {
+      if (now < p.at) continue
+      this.pending.delete(npcId)
+      // Condition d'activation : la place doit toujours être vacante
+      if (this.gs.npcs.get(npcId)?.lifeState !== 'DEAD') continue
+      this.spawnReplacement(p.source)
+    }
+  }
+
+  private spawnReplacement(dead: NpcEnt) {
+    const used = new Set([...this.gs.npcs.values()].map((n) => n.name))
+    const name = NPC_REPLACEMENT.pool.find((c) => !used.has(c)) ?? `Nouveau venu ${Date.now() % 10000}`
+    const id = `npc_rep_${Date.now()}`
+    const age = NPC_REPLACEMENT.ages[Math.floor(Math.random() * NPC_REPLACEMENT.ages.length)]
+    const isGuard = dead.isGuard
+    const homeB = dead.homeId ? this.gs.buildings.get(dead.homeId) : null
+    const workB = dead.buildingId ? this.gs.buildings.get(dead.buildingId) : null
+    const homeX = homeB ? homeB.x + 2 : dead.x
+    const homeZ = homeB ? homeB.z + 2 : dead.z
+    const workX = workB ? workB.x + 2 : dead.x
+    const workZ = workB ? workB.z + 2 : dead.z
+    const hp = isGuard ? 110 : 60
+    const ent: NpcEnt = {
+      id, name, race: 'humain', age,
+      profession: dead.profession, buildingId: dead.buildingId, homeId: dead.homeId,
+      family: [], personality: { prudent: true },
+      x: VILLAGE.x, z: VILLAGE.z, homeX, homeZ, workX, workZ,
+      hp, maxHp: hp, level: 1, faction: 'village',
+      lifeState: 'ALIVE',
+      memory: [`arrivé(e) après la mort de ${dead.name} pour reprendre le métier de ${dead.profession ?? 'travailleur'}`],
+      isGuard, state: 'idle', timer: 0, targetId: null, lastAttackAt: 0,
+      inside: false, griefUntil: 0, dirty: true, deadAt: 0,
+    }
+    this.gs.npcs.set(id, ent)
+    void writeSafe(`npcCreate:${id}`, () =>
+      prisma.npc.create({
+        data: {
+          id, name, race: 'humain', age, profession: ent.profession,
+          buildingId: ent.buildingId, homeId: ent.homeId,
+          familyJson: '[]', personalityJson: JSON.stringify(ent.personality),
+          x: ent.x, z: ent.z, homeX, homeZ, workX, workZ,
+          hp, maxHp: hp, faction: 'village', isGuard,
+          lifeState: 'ALIVE',
+          memoryJson: JSON.stringify(ent.memory),
+        },
+      }))
+    this.gs.broadcast('npc_arrived', { id, name, profession: ent.profession, replaces: dead.name })
+    this.gs.broadcast('toast', {
+      msg: `${name} arrive à ${VILLAGE.name} — ${ent.profession ?? 'nouveau bras'} prêt à travailler.`,
+      kind: 'info',
+    })
+    this.gs.broadcast('chat', { from: 'Système', text: `${name} s'installe à Solmère et reprend le métier de ${dead.profession ?? 'travailleur'}.`, at: Date.now() })
+    console.log(`[permadeath] nouveau PNJ : ${name} (${ent.profession}) remplace ${dead.name}`)
   }
 
   // Les PNJ ne quittent jamais la province : garde-fou anti-dérive Gen3ia

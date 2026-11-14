@@ -30,6 +30,12 @@ export interface PlayerEnt {
   inventory: Record<string, number>
   quests: QuestState[]
   discoveries: string[]
+  /** Points de compétence à dépenser (gagnés à chaque niveau) */
+  skillPoints: number
+  /** Bonus permanents achetés avec les points de compétence (PV/MP/ATK/DEF) */
+  bonus: { pv: number; mp: number; atk: number; def: number }
+  /** Effets actifs (buffs/débuffs) — runtime uniquement, expirent d'eux-mêmes */
+  effects: EffectEnt[]
   deaths: number
   kills: number
   dead: boolean
@@ -45,15 +51,52 @@ export interface PlayerEnt {
   dirty: boolean
 }
 
+/** Effet actif (buff ou débuff) — appliqué et expiré par le serveur uniquement. */
+export interface EffectEnt {
+  id: string
+  name: string
+  icon: string
+  kind: 'buff' | 'debuff'
+  /** Modificateurs multiplicatifs (1.15 = +15 %) sur les stats concernées */
+  mods: { atk?: number; atkMag?: number; def?: number; speed?: number }
+  /** Dégâts périodiques (poison, brûlure, saignement) — par tick d'application */
+  dot?: { dmg: number; everyMs: number }
+  /** Régénération périodique (bénédiction) — PV rendus par application */
+  regen?: { hp: number; everyMs: number }
+  until: number
+  source: string
+  /** Prochaine application DoT/régén (runtime, jamais persisté) */
+  nextTickAt?: number
+}
+
+/** Rangs de quête — plus le rang est élevé, plus la quête est difficile. */
+export type QuestRank = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S'
+
+/**
+ * Quête serveur-autoritaire. Chaque quête possède :
+ *  - des conditions d'activation (validées avant l'offre : niveau, situation du PNJ, état du monde) ;
+ *  - des conditions de fin (kind + champs de progression : hunt=garder have>=need,
+ *    gather=remettre les objets au donneur, visit=atteindre la zone, defend=invasion repoussée).
+ */
 export interface QuestState {
   id: string
-  kind: 'hunt'
-  target: string
+  kind: 'hunt' | 'gather' | 'visit' | 'defend'
+  rank: QuestRank
+  title: string
+  target: string // typeId de monstre (hunt) | matériau (gather) | id de zone (visit) | eventId (defend)
   targetName: string
   need: number
   have: number
   rewardGold: number
   rewardXp: number
+  rewardItems?: Record<string, number>
+  rewardEffect?: string // id d'effet buff accordé à l'accomplissement
+  rewardProsperity?: number
+  giverNpcId: string
+  /** Zone de remise (gather) ou d'accomplissement (visit) */
+  zone?: { x: number; z: number; r: number }
+  /** Bâtiment concerné (gather : matériaux à déposer sur le chantier) */
+  buildingId?: string
   done: boolean
   createdAt: number
 }
@@ -117,6 +160,12 @@ export interface MonsterEnt {
   respawnAt: number
   raider: boolean
   eventId: string | null
+  /** Victimes abattues (joueurs + PNJ) — alimente l'évolution */
+  kills: number
+  /** Stade d'évolution (0 = normal, 1 = évolué : +30 % partout, apparence changée) */
+  evoStage: number
+  /** Effet infligé à ses victimes (poison, saignement…) — null si aucun */
+  affinity: string | null
   dirty: boolean
 }
 
@@ -185,13 +234,16 @@ export interface InteractIntent { kind: 'npc' | 'chest' | 'switch' | 'door_lore'
 export interface DepositIntent { buildingId: string; material: 'bois' | 'pierre' | 'fer'; amount: number }
 export interface WorkIntent { buildingId: string }
 export interface ChatIntent { text: string }
+export interface UpgradeIntent { stat: 'pv' | 'mp' | 'atk' | 'def' }
+export interface QuestIntent { action: 'accept' | 'abandon' | 'turnin'; questId: string }
 export interface AdminIntent { key: string; action: string; args?: Record<string, unknown> }
 
 // ── MESSAGES SERVEUR → CLIENT ──
 export interface SnapPlayer { id: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; rc: string; cl: string; dead: boolean; mv: boolean }
 export interface SnapNpc { id: string; n: string; x: number; z: number; hp: number; mhp: number; p: string | null; st: NpcAiState; ls: string; guard: boolean; ins: boolean }
-export interface SnapMonster { id: string; t: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; raider: boolean }
+export interface SnapMonster { id: string; t: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; raider: boolean; evo: number }
 export interface SnapBuilding { id: string; st: string; hp: number; mhp: number }
+export interface SnapEffect { id: string; n: string; icon: string; kind: 'buff' | 'debuff'; sec: number }
 export interface Snapshot {
   t: number
   timeOfDay: number
@@ -200,6 +252,11 @@ export interface Snapshot {
   players: SnapPlayer[]
   npcs: SnapNpc[]
   monsters: SnapMonster[]
-  self: { x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number; inv: Record<string, number>; dead: boolean; respawnIn: number }
+  self: {
+    x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number
+    inv: Record<string, number>; dead: boolean; respawnIn: number
+    skillPoints: number; bonus: PlayerEnt['bonus']; effects: SnapEffect[]
+    quests: QuestState[]
+  }
 }
 export interface CombatFeedItem { by: string; byName: string; target: string; targetName: string; dmg: number; kind: string; killed: boolean }

@@ -277,6 +277,17 @@ model ProvinceState {
   discoveriesJson String   @default("[]")
   deaths          Int      @default(0)
   kills           Int      @default(0)
+  skillPoints     Int      @default(0)    // points de compétence non dépensés
+  bonusJson       String   @default("{}") // {pv,mp,atk,def} — bonus achetés (mise à niveau)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// ── ÉTAT PERSISTANT DES MONSTRES (kills + évolution survivent aux redémarrages
+// pour les monstres à id stable : points d'apparition fixes et mini-boss) ──
+model MonsterState {
+  id        String   @id // id runtime du monstre (mon_ms_1, mon_boss_colosse…)
+  kills     Int      @default(0)
+  evoStage  Int      @default(0)
+  updatedAt DateTime @updatedAt
 }

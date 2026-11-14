@@ -3,9 +3,10 @@
 // Aucun caractère, couleur ou valeur hors palette n'est accepté.
 
 import type { Appearance, RaceDef } from './types'
-import { OUTFIT_TINTS } from './types'
+import { OUTFIT_TINTS, WEAPON_TINTS } from './types'
 
 const OUTFIT_TINT_IDS = OUTFIT_TINTS.map((t) => t.id)
+const WEAPON_TINT_IDS = WEAPON_TINTS.map((t) => t.id)
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
@@ -107,6 +108,16 @@ export function validateAppearance(raw: unknown, race: RaceDef): ValidationResul
     }
   }
 
+  // 7bis. Teinte de l'arme de départ (optionnelle)
+  let weaponTint = 'acier'
+  if (a.weaponTint !== undefined) {
+    if (typeof a.weaponTint !== 'string' || !WEAPON_TINT_IDS.includes(a.weaponTint)) {
+      errors.push("Teinte d'arme invalide")
+    } else {
+      weaponTint = a.weaponTint
+    }
+  }
+
   // 8. Options raciales — clé par clé contre racialOptions
   const racial: Record<string, string> = {}
   const rawRacial = a.racial && typeof a.racial === 'object' ? (a.racial as Record<string, unknown>) : {}
@@ -142,6 +153,7 @@ export function validateAppearance(raw: unknown, race: RaceDef): ValidationResul
       body: body as unknown as Appearance['body'],
       marks: { type: marks.type as string, color: marks.color as string },
       outfitTint,
+      weaponTint,
       racial,
     },
   }

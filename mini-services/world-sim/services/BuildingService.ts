@@ -130,6 +130,8 @@ export class BuildingService {
     this.gs.broadcast('project_update', { id: b.id, progress: pr.progress, deposited: pr.deposited, required: pr.required, state: b.state })
     this.gs.sendToPlayer(p, 'toast', { msg: `Déposé : ${give} ${d.material} (${Math.round(pr.progress)} %).`, kind: 'info' })
     this.gs.gen3ia.logWorld(`Des matériaux arrivent au chantier de ${b.label}.`)
+    // Quêtes « matériaux » : chaque dépôt au chantier fait progresser la quête
+    this.gs.quest?.onDeposit(p, b.id, d.material, give)
   }
 
   // ── Coup de main joueur au chantier ──

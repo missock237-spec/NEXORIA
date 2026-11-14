@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useCreatorStore } from '@/lib/store'
 import { AvatarPreview } from '@/components/three/AvatarPreview'
-import { OUTFIT_TINTS } from '@/lib/game/types'
+import { OUTFIT_TINTS, WEAPON_TINTS } from '@/lib/game/types'
 import type { CameraPreset } from '@/components/three/AvatarPreview'
 
 type Tab = 'visage' | 'cheveux' | 'corps' | 'marques' | 'race'
@@ -224,6 +224,23 @@ export function CreatorScreen() {
                         }`}
                       >
                         <span className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle" style={{ background: t.torso }} />
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 text-[11px] uppercase tracking-wider text-[#8a80a0]">Teinte de votre arme de départ</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEAPON_TINTS.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => patch({ weaponTint: t.id })}
+                        className={`min-h-[34px] rounded-sm border px-3 text-xs transition ${
+                          (app.weaponTint ?? 'acier') === t.id ? 'border-[#b8985c88] bg-[#2a2038] text-[#e8d8b0]' : 'border-[#2c2438] bg-[#16121f] text-[#8a80a0] hover:border-[#4a3c60]'
+                        }`}
+                      >
+                        <span className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle" style={{ background: t.color }} />
                         {t.label}
                       </button>
                     ))}

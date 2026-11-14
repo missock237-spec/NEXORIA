@@ -379,23 +379,23 @@ export function AvatarFigure({ color, accent, big }: { color: string; accent: st
   )
 }
 
-export function MonsterFigure({ raider }: { raider: boolean }) {
+export function MonsterFigure({ raider, evolved }: { raider: boolean; evolved?: boolean }) {
   const g = useRef<THREE.Group>(null)
   useBob(g, 9, 0.16)
   return (
     <group ref={g}>
       <mesh position={[0, 0.55, 0]} castShadow>
         <capsuleGeometry args={[0.3, 0.6, 3, 7]} />
-        <meshLambertMaterial color={raider ? '#7a2f22' : '#5c3830'} />
+        <meshLambertMaterial color={evolved ? '#4a1010' : raider ? '#7a2f22' : '#5c3830'} />
       </mesh>
       <mesh position={[0, 1.25, 0]}>
         <sphereGeometry args={[0.26, 8, 7]} />
-        <meshLambertMaterial color="#6e4a3a" />
+        <meshLambertMaterial color={evolved ? '#3a0c0c' : '#6e4a3a'} />
       </mesh>
       {[-0.1, 0.1].map((ex) => (
         <mesh key={ex} position={[ex, 1.3, 0.22]}>
           <sphereGeometry args={[0.05, 6, 5]} />
-          <meshBasicMaterial color="#ff3b30" />
+          <meshBasicMaterial color={evolved ? '#ffd23b' : '#ff3b30'} />
         </mesh>
       ))}
       {raider && (
@@ -403,6 +403,22 @@ export function MonsterFigure({ raider }: { raider: boolean }) {
           <torusGeometry args={[0.32, 0.05, 6, 14]} />
           <meshBasicMaterial color="#ff7a30" />
         </mesh>
+      )}
+      {evolved && (
+        <>
+          {/* cornes d'ombre : silhouette distincte d'un monstre évolué */}
+          {[-0.18, 0.18].map((ex) => (
+            <mesh key={ex} position={[ex, 1.5, 0]} rotation={[0, 0, ex > 0 ? -0.4 : 0.4]}>
+              <coneGeometry args={[0.05, 0.32, 5]} />
+              <meshLambertMaterial color="#1a0505" />
+            </mesh>
+          ))}
+          {/* aura de métamorphose */}
+          <mesh position={[0, 0.9, 0]}>
+            <sphereGeometry args={[0.55, 10, 9]} />
+            <meshBasicMaterial color="#e84a3a" transparent opacity={0.12} depthWrite={false} />
+          </mesh>
+        </>
       )}
     </group>
   )

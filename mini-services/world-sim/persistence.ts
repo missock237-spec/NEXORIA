@@ -270,6 +270,8 @@ export async function flushDirty(
       questsJson: JSON.stringify(pl.quests),
       discoveriesJson: JSON.stringify(pl.discoveries),
       deaths: pl.deaths, kills: pl.kills,
+      skillPoints: pl.skillPoints,
+      bonusJson: JSON.stringify(pl.bonus),
     }
     const done = await writeSafe(`player:${pl.characterId}`, () =>
       prisma.provinceState.upsert({
@@ -287,6 +289,21 @@ export async function flushDirty(
 export async function loadProvinceState(characterId: string): Promise<PlayerEnt['inventory'] | null> {
   const row = await prisma.provinceState.findUnique({ where: { characterId } })
   return row ? (JSON.parse(row.inventoryJson) as Record<string, number>) : null
+}
+
+// ── Monstres à id stable : kills + stade d'évolution persistent au redémarrage ──
+export async function loadMonsterStates(): Promise<Map<string, { kills: number; evoStage: number }>> {
+  const rows = await prisma.monsterState.findMany()
+  return new Map(rows.map((r) => [r.id, { kills: r.kills, evoStage: r.evoStage }]))
+}
+
+export function saveMonsterState(m: { id: string; kills: number; evoStage: number }): void {
+  void writeSafe(`monsterState:${m.id}`, () =>
+    prisma.monsterState.upsert({
+      where: { id: m.id },
+      create: { id: m.id, kills: m.kills, evoStage: m.evoStage },
+      update: { kills: m.kills, evoStage: m.evoStage },
+    }))
 }
 
 export { dist }

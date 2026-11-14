@@ -11,7 +11,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Appearance, EquipmentDef, RaceDef } from '@/lib/game/types'
-import { OUTFIT_TINTS } from '@/lib/game/types'
+import { OUTFIT_TINTS, WEAPON_TINTS } from '@/lib/game/types'
 
 export interface AvatarModelProps {
   race: RaceDef
@@ -397,8 +397,8 @@ function Marks({ appearance }: { appearance: Appearance }) {
 // ÉQUIPEMENT (slots modulaires suivant le squelette)
 // ════════════════════════════════════════════════════════════════
 
-function WeaponMesh({ def }: { def: EquipmentDef }) {
-  const c = def.color
+function WeaponMesh({ def, tint }: { def: EquipmentDef; tint?: string }) {
+  const c = tint ?? def.color
   switch (def.visual) {
     case 'sword':
     case 'sword_slim':
@@ -614,6 +614,7 @@ function Cape({ def, sway }: { def?: EquipmentDef; sway: React.RefObject<THREE.G
 export function AvatarModel({ race, appearance, equipment = {}, animated = true, moveAmount = 0, moveRef }: AvatarModelProps) {
   const f = appearance.face
   const tints = OUTFIT_TINTS.find((t) => t.id === appearance.outfitTint) ?? OUTFIT_TINTS[0]
+  const weaponTint = WEAPON_TINTS.find((t) => t.id === appearance.weaponTint)?.color
 
   // Proportions — 100% transform (aucune géométrie régénérée)
   const props = useMemo(() => {
@@ -750,7 +751,7 @@ export function AvatarModel({ race, appearance, equipment = {}, animated = true,
               </mesh>
               {/* arme main droite / arme secondaire main gauche */}
               <group position={[0, -props.forearmLen - 0.05, 0.02]}>
-                {side === 1 && equipment.WEAPON_MAIN && <WeaponMesh def={equipment.WEAPON_MAIN} />}
+                {side === 1 && equipment.WEAPON_MAIN && <WeaponMesh def={equipment.WEAPON_MAIN} tint={weaponTint} />}
                 {/* dagues jumelles : la 2e dague occupe la main gauche à la place de l'offhand */}
                 {side === -1 && equipment.WEAPON_MAIN?.visual === 'daggers' && <WeaponMesh def={{ ...equipment.WEAPON_MAIN }} />}
                 {side === -1 && equipment.WEAPON_OFFHAND && equipment.WEAPON_MAIN?.visual !== 'daggers' && <OffhandMesh def={equipment.WEAPON_OFFHAND} />}

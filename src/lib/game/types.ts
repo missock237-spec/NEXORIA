@@ -85,6 +85,7 @@ export interface Appearance {
     color: string
   }
   outfitTint?: string // teinte des vêtements, validée contre la palette globale
+  weaponTint?: string // teinte de l'arme de départ, validée contre la palette globale
   racial: Record<string, string> // options propres à la race, validées par la définition de race
 }
 
@@ -97,6 +98,17 @@ export const OUTFIT_TINTS: { id: string; label: string; torso: string; cape: str
   { id: 'royal', label: 'Royal', torso: '#5c3a6b', cape: '#4a2c58' },
   { id: 'sable', label: 'Sable', torso: '#c4b088', cape: '#a89870' },
 ]
+
+// Palettes de teinte de l'ARME de départ (lame/hampe ; les garnitures gardent leur couleur)
+export const WEAPON_TINTS: { id: string; label: string; color: string }[] = [
+  { id: 'acier', label: 'Acier', color: '#9aa2ad' },
+  { id: 'obsidienne', label: 'Obsidienne', color: '#2c2c34' },
+  { id: 'or_royal', label: 'Or royal', color: '#d4b04a' },
+  { id: 'cuivre', label: 'Cuivre', color: '#b87438' },
+  { id: 'aetherion', label: 'Aetherion', color: '#6ac8e8' },
+  { id: 'sylvanite', label: 'Sylvanite', color: '#7ac87a' },
+]
+export const WEAPON_TINT_IDS = WEAPON_TINTS.map((w) => w.id)
 
 export interface EquipmentItem {
   id: string

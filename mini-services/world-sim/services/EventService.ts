@@ -94,7 +94,8 @@ export class EventService {
         x: INVASION.spawnPoint.x + jitter(), z: INVASION.spawnPoint.z + jitter(),
         homeX: INVASION.spawnPoint.x, homeZ: INVASION.spawnPoint.z,
         state: 'march', targetKind: null, targetId: null, lastAttackAt: 0,
-        dead: false, respawnAt: 0, raider: true, eventId: ev.id, dirty: false,
+        dead: false, respawnAt: 0, raider: true, eventId: ev.id,
+        kills: 0, evoStage: 0, affinity: 'saignement', dirty: false,
       }
       this.gs.monsters.set(id, m)
     }
@@ -125,6 +126,8 @@ export class EventService {
     this.gs.broadcast('event_end', ev)
     this.gs.broadcast('chat', { from: 'Héraut', text: `L'invasion est ${reason}. ${ev.consequences.length} conséquences persistantes.`, at: Date.now() })
     this.activeInvasion = null
+    // Quêtes de défense : réussies si repoussée, échouées sinon (conditions de fin)
+    this.gs.quest.onInvasionEnd(ev.id, reason === 'repoussée')
     this.gs.gen3ia.logWorld(`Invasion ${reason} — conséquences : ${ev.consequences.join(' ; ') || 'aucune'}`)
   }
 

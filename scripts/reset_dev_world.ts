@@ -14,6 +14,11 @@ for (const n of dead) {
 const del = await p.npcDeath.deleteMany({})
 console.log('NpcDeath supprimés:', del.count)
 
+// 2bis) Les PNJ de remplacement (npc_rep_*) sont purgés : un reset repart
+// d'un monde vierge où chaque future mort définitive devra être remplacée.
+const rep = await p.npc.deleteMany({ where: { id: { startsWith: 'npc_rep_' } } })
+console.log('PNJ de remplacement purgés:', rep.count)
+
 // 3) Bâtiments remis en état INTACT plein PV + projets de chantier purgés
 const b = await p.building.updateMany({ data: { state: 'INTACT', hp: 9999 } })
 console.log('Bâtiments remis à INTACT:', b.count)

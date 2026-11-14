@@ -132,7 +132,14 @@ export class Gen3iaService {
       return
     }
     const lines: string[] = [this.npcLine(n, p)]
-    // QUEST_AGENT : le maire propose une quête de chasse
+    // QUEST_AGENT : les offres de quête dont ce PNJ est le donneur
+    const offers = this.gs.quest?.offers.filter((o) => o.giverNpcId === n.id) ?? []
+    // Remise de quête de soins (gather sans chantier) : auto-turn-in via dialogue
+    const turnInErr = this.gs.quest?.tryTurnInGather(p, n.id) ?? null
+    if (turnInErr === null && p.quests.some((q) => q.kind === 'gather' && q.done && q.giverNpcId === n.id)) {
+      lines.push('Vous m’avez sauvé… je n’oublierai pas cet acte.')
+    }
+    // Ancienne quête de chasse de l'aîné (maintenue pour la continuité)
     if (n.profession === 'elder') {
       const q = this.offerQuest(p)
       if (q) lines.push(q)
@@ -146,7 +153,11 @@ export class Gen3iaService {
       p.inventory.potion = (p.inventory.potion ?? 0) + 1
       p.dirty = true
     }
-    this.gs.sendToPlayer(p, 'dialogue', { npcId: n.id, name: n.name, lines })
+    const offerPayloads = offers.map((o) => ({
+      id: o.id, rank: o.rank, title: o.title, description: o.description,
+      rewardGold: o.rewardGold, rewardXp: o.rewardXp,
+    }))
+    this.gs.sendToPlayer(p, 'dialogue', { npcId: n.id, name: n.name, lines, offers: offerPayloads })
   }
 
   // ── QUEST_AGENT — génération dynamique de quêtes de chasse ──
@@ -158,12 +169,15 @@ export class Gen3iaService {
     const q: QuestState = {
       id: `q_hunt_${Date.now()}`,
       kind: 'hunt',
+      rank: 'D',
+      title: 'Chasse aux Rôdeurs',
       target: 'rodeur',
       targetName: 'Rôdeurs des Brousses',
       need,
       have: 0,
-      rewardGold: 30,
-      rewardXp: 80,
+      rewardGold: 40,
+      rewardXp: 90,
+      giverNpcId: 'npc_osric',
       done: false,
       createdAt: Date.now(),
     }

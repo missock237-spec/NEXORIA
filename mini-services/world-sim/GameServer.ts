@@ -5,12 +5,13 @@
 import { Server, Socket } from 'socket.io'
 import {
   COMBAT, DAY_LENGTH_S, DUNGEON, MINI_BOSS, MONSTER, MONSTER_SPAWNS,
-  MOVE, SPAWN_POINTS, TIME_SCALE, WORLD_ID, heightAt,
+  MOVE, SPAWN_POINTS, TIME_SCALE, UPGRADES, WORLD_ID, heightAt,
 } from '../../src/lib/game/province/world-data'
 import { computeStats, xpForNextLevel } from '../../src/lib/game/stats'
 import type {
   AdminIntent, AttackIntent, ChatIntent, DepositIntent, InteractIntent,
-  MonsterEnt, MoveIntent, PlayerEnt, ProjectEnt, Snapshot, WorkIntent,
+  MonsterEnt, MoveIntent, PlayerEnt, ProjectEnt, QuestIntent, Snapshot, UpgradeIntent,
+  WorkIntent,
   BuildingEnt, DungeonEnt, NpcEnt, WorldEventEnt, WorldStateEnt,
 } from './protocol'
 import { flushDirty, loadOrSeedWorld, prisma } from './persistence'
@@ -20,6 +21,9 @@ import { BuildingService } from './services/BuildingService'
 import { EventService } from './services/EventService'
 import { DungeonService } from './services/DungeonService'
 import { Gen3iaService } from './services/Gen3ia'
+import { EffectService } from './services/EffectService'
+import { MonsterService } from './services/MonsterService'
+import { QuestService } from './services/QuestService'
 
 const TICK_MS = 66 // ~15 Hz
 const SNAP_EVERY = 3 // snapshot toutes les 3 ticks (5 Hz)
@@ -54,6 +58,9 @@ export class GameServer {
   event!: EventService
   dungeonSrv!: DungeonService
   gen3ia!: Gen3iaService
+  effects!: EffectService
+  monster!: MonsterService
+  quest!: QuestService
 
   private tickCount = 0
   private lastTickAt = Date.now()
@@ -82,7 +89,8 @@ export class GameServer {
         damage: MONSTER.damage, speed: MONSTER.speed,
         x: sp.x, z: sp.z, homeX: sp.x, homeZ: sp.z,
         state: 'idle', targetKind: null, targetId: null, lastAttackAt: 0,
-        dead: false, respawnAt: 0, raider: false, eventId: null, dirty: false,
+        dead: false, respawnAt: 0, raider: false, eventId: null,
+        kills: 0, evoStage: 0, affinity: null, dirty: false,
       })
     }
     // Mini-boss (état persistant : mort tant que respawnAt n'est pas atteint)
@@ -94,7 +102,8 @@ export class GameServer {
         x: MINI_BOSS.homeX, z: MINI_BOSS.homeZ, homeX: MINI_BOSS.homeX, homeZ: MINI_BOSS.homeZ,
         state: 'idle', targetKind: null, targetId: null, lastAttackAt: 0,
         dead: !this.dungeon.bossAlive, respawnAt: this.dungeon.bossRespawnAt,
-        raider: false, eventId: null, dirty: false,
+        raider: false, eventId: null,
+        kills: 0, evoStage: 0, affinity: null, dirty: false,
       })
       this.dungeon.bossAlive = !this.monsters.get(`mon_${MINI_BOSS.id}`)!.dead
     }
@@ -105,6 +114,11 @@ export class GameServer {
     this.event = new EventService(this)
     this.dungeonSrv = new DungeonService(this)
     this.gen3ia = new Gen3iaService(this)
+    this.effects = new EffectService(this)
+    this.monster = new MonsterService(this)
+    this.quest = new QuestService(this)
+    await this.monster.loadPersistentStates()
+    await this.npc.scheduleFromPersistence()
 
     console.log(`[sim] Monde chargé : ${this.npcs.size} PNJ, ${this.buildings.size} bâtiments, ${this.monsters.size} monstres, jour ${this.world.dayCount}`)
   }
@@ -162,6 +176,9 @@ export class GameServer {
     this.event.tick(dt, now)
     this.gen3ia.tick(dt, now)
     this.dungeonSrv.tick(now)
+    this.effects.tick(dt, now)
+    this.monster.tick(dt, now)
+    this.quest.tick(dt, now)
 
     // Purge des sessions déconnectées au-delà du délai de grâce
     for (const [cid, p] of this.players) {
@@ -199,25 +216,29 @@ export class GameServer {
     } else {
       const saved = await prisma.provinceState.findUnique({ where: { characterId } })
       const spawn = pick(SPAWN_POINTS)
+      const bonus = saved ? (JSON.parse(saved.bonusJson) as PlayerEnt['bonus']) : { pv: 0, mp: 0, atk: 0, def: 0 }
+      const baseMaxHp = stats.maxHp + (saved?.level ? (saved.level - 1) * 14 : 0) + bonus.pv * UPGRADES.pv.per
+      const baseMaxMp = stats.maxMp + bonus.mp * UPGRADES.mp.per
       p = {
         characterId, accountId: socket.data.accountId, name: char.name, race: char.race, class: char.class,
         level: saved?.level ?? char.level, xp: saved?.xp ?? 0,
-        hp: saved?.hp ?? stats.maxHp, maxHp: stats.maxHp + (saved ? (saved.level - 1) * 14 : 0),
-        mp: saved?.mp ?? stats.maxMp, maxMp: stats.maxMp,
-        atk: stats.attaquePhysique, atkMag: stats.attaqueMagique, def: stats.defense, speed: stats.vitesse,
+        hp: Math.min(saved?.hp ?? baseMaxHp, baseMaxHp), maxHp: baseMaxHp,
+        mp: Math.min(saved?.mp ?? baseMaxMp, baseMaxMp), maxMp: baseMaxMp,
+        atk: stats.attaquePhysique + bonus.atk * UPGRADES.atk.per, atkMag: stats.attaqueMagique,
+        def: stats.defense + bonus.def * UPGRADES.def.per, speed: stats.vitesse,
         x: saved?.x ?? spawn.x, z: saved?.z ?? spawn.z,
         gold: saved?.gold ?? 0,
         inventory: saved ? (JSON.parse(saved.inventoryJson) as Record<string, number>) : {},
         quests: saved ? (JSON.parse(saved.questsJson) as PlayerEnt['quests']) : [],
         discoveries: saved ? (JSON.parse(saved.discoveriesJson) as string[]) : [],
+        skillPoints: saved?.skillPoints ?? 0,
+        bonus,
+        effects: [],
         deaths: saved?.deaths ?? 0, kills: saved?.kills ?? 0,
         dead: false, respawnAt: 0, lastSeq: 0, lastAttackAt: 0, lastSkillAt: 0,
         budget: 0.15, lastHurtAt: 0,
         socketId: socket.id, connected: true, graceUntil: 0, dirty: true,
       }
-      // Clamp maxHp calculé
-      p.maxHp = stats.maxHp + (p.level - 1) * 14
-      p.hp = Math.min(p.hp, p.maxHp)
       this.players.set(characterId, p)
       this.broadcast('chat', { from: 'Système', text: `${p.name} entre dans la province de Solmère.`, at: Date.now() })
     }
@@ -234,6 +255,8 @@ export class GameServer {
         level: p.level, xp: p.xp, xpNext: xpForNextLevel(p.level),
         hp: p.hp, maxHp: p.maxHp, mp: p.mp, maxMp: p.maxMp,
         gold: p.gold, inventory: p.inventory, quests: p.quests,
+        skillPoints: p.skillPoints, bonus: p.bonus, effects: p.effects,
+        atk: Math.round(p.atk), def: Math.round(p.def),
         x: p.x, z: p.z, dead: p.dead,
       },
       world: {
@@ -249,6 +272,7 @@ export class GameServer {
       projects: [...this.projects.values()].map((pr) => ({ id: pr.buildingId, progress: pr.progress, deposited: pr.deposited, required: pr.required })),
       dungeon: { doorState: this.dungeon.doorState, doorHp: this.dungeon.doorHp, bossAlive: this.dungeon.bossAlive, switches: this.dungeon.switches, chests: Object.keys(this.dungeon.chests) },
       events: this.events.filter((e) => e.status === 'ACTIVE'),
+      offers: this.quest.publicOffers(),
     })
   }
 
@@ -281,7 +305,8 @@ export class GameServer {
     if (mag < 0.01) return
     const nx = m.dx / Math.hypot(m.dx, m.dz)
     const nz = m.dz / Math.hypot(m.dx, m.dz)
-    const speed = m.sprint ? MOVE.sprint : MOVE.walk
+    // Le gel/les buffs modifient la vitesse effective (effets actifs)
+    const speed = (m.sprint ? MOVE.sprint : MOVE.walk) * this.effects.statMult(p, 'speed')
     p.x = clamp(p.x + nx * mag * speed * used, -PROVINCE_LIMIT, PROVINCE_LIMIT)
     p.z = clamp(p.z + nz * mag * speed * used, -PROVINCE_LIMIT, PROVINCE_LIMIT)
     p.dirty = true
@@ -314,6 +339,54 @@ export class GameServer {
     const p = this.players.get(socket.data.characterId)
     if (!p || p.dead) return
     this.building.work(p, w, Date.now())
+  }
+
+  // ── MISE À NIVEAU DES COMPÉTENCES (points gagnés à chaque niveau) ──
+  handleUpgrade(socket: Socket, u: UpgradeIntent) {
+    const p = this.players.get(socket.data.characterId)
+    if (!p || p.dead) return
+    if (p.skillPoints <= 0) {
+      this.sendToPlayer(p, 'toast', { msg: 'Aucun point de compétence — montez de niveau !', kind: 'warning' })
+      return
+    }
+    const conf = UPGRADES[u.stat]
+    if (!conf) return
+    p.skillPoints--
+    switch (u.stat) {
+      case 'pv':
+        p.maxHp += UPGRADES.pv.per
+        p.hp += UPGRADES.pv.per
+        break
+      case 'mp':
+        p.maxMp += UPGRADES.mp.per
+        p.mp += UPGRADES.mp.per
+        break
+      case 'atk':
+        p.atk += UPGRADES.atk.per
+        p.atkMag += UPGRADES.atk.per
+        break
+      case 'def':
+        p.def += UPGRADES.def.per
+        break
+    }
+    p.dirty = true
+    this.sendToPlayer(p, 'upgraded', { stat: u.stat, skillPoints: p.skillPoints, bonus: p.bonus, maxHp: p.maxHp, maxMp: p.maxMp, atk: Math.round(p.atk), def: Math.round(p.def) })
+    this.sendToPlayer(p, 'toast', { msg: `Compétence améliorée : ${conf.label} +${conf.per}. (${p.skillPoints} point(s) restant(s))`, kind: 'level' })
+  }
+
+  // ── QUÊTES : accepter / abandonner / remettre ──
+  handleQuestAction(socket: Socket, a: QuestIntent) {
+    const p = this.players.get(socket.data.characterId)
+    if (!p || p.dead) return
+    if (a.action === 'accept') {
+      const res = this.quest.accept(p, a.questId)
+      this.sendToPlayer(p, 'toast', { msg: res.msg, kind: res.ok ? 'level' : 'warning' })
+    } else if (a.action === 'abandon') {
+      this.quest.abandon(p, a.questId)
+    } else if (a.action === 'turnin') {
+      const err = this.quest.tryTurnInGather(p, a.questId)
+      if (err) this.sendToPlayer(p, 'toast', { msg: err, kind: 'warning' })
+    }
   }
 
   // ── CHAT ──
@@ -437,6 +510,57 @@ export class GameServer {
         }
         break
       }
+      case 'monster_set_kills': {
+        // Isolation de test : positionne le compteur de victimes d'un monstre
+        const m = this.monsters.get(String(args.id))
+        if (m) {
+          m.kills = Math.max(0, Number(args.kills ?? 0))
+          this.monster.onMonsterKill(m) // persistance de l'état
+          socket.emit('admin_result', { action: 'monster_set_kills', data: { id: m.id, kills: m.kills, evoStage: m.evoStage } })
+        } else socket.emit('admin_result', { action: 'monster_set_kills', data: { error: 'introuvable' } })
+        break
+      }
+      case 'spawn_wild': {
+        const m = this.monster.spawnRandomWildMonster()
+        socket.emit('admin_result', { action: 'spawn_wild', data: { id: m.id, name: m.name, x: m.x, z: m.z } })
+        break
+      }
+      case 'force_replacement': {
+        // Avance l'horloge : les nouveau-venus arrivent immédiatement
+        const count = this.npc.forceReplacements()
+        socket.emit('admin_result', { action: 'force_replacement', data: { pending: count } })
+        break
+      }
+      case 'add_xp': {
+        const p = this.players.get(socket.data.characterId)
+        if (p) {
+          this.addXp(p, Math.max(0, Number(args.xp ?? 0)))
+          socket.emit('admin_result', { action: 'add_xp', data: { level: p.level, skillPoints: p.skillPoints } })
+        }
+        break
+      }
+      case 'quest_offers': {
+        socket.emit('admin_result', { action: 'quest_offers', data: { offers: this.quest.publicOffers() } })
+        break
+      }
+      case 'apply_effect': {
+        // Isolation de test : applique un effet du catalogue au joueur
+        const p = this.players.get(socket.data.characterId)
+        if (p) {
+          this.effects.apply(p, String(args.effect ?? 'poison'), 'gm_test', Date.now())
+          socket.emit('admin_result', { action: 'apply_effect', data: { effects: p.effects.map((e) => e.id) } })
+        }
+        break
+      }
+      case 'clear_effects': {
+        const p = this.players.get(socket.data.characterId)
+        if (p) {
+          p.effects = []
+          p.dirty = true
+          socket.emit('admin_result', { action: 'clear_effects', data: { ok: true } })
+        }
+        break
+      }
       default:
         socket.emit('admin_result', { action: a.action, data: { error: 'action inconnue' } })
     }
@@ -487,9 +611,11 @@ export class GameServer {
       p.atk += 2
       p.def += 1
       p.hp = p.maxHp
+      // MISE À NIVEAU : chaque niveau accorde des points de compétence
+      p.skillPoints += UPGRADES.pointsPerLevel
       p.dirty = true
-      this.broadcast('toast', { msg: `${p.name} atteint le niveau ${p.level} !`, kind: 'level' })
-      this.sendToPlayer(p, 'levelup', { level: p.level, hp: p.hp, maxHp: p.maxHp })
+      this.broadcast('toast', { msg: `${p.name} atteint le niveau ${p.level} ! (+${UPGRADES.pointsPerLevel} points de compétence)`, kind: 'level' })
+      this.sendToPlayer(p, 'levelup', { level: p.level, hp: p.hp, maxHp: p.maxHp, skillPoints: p.skillPoints })
     }
     p.dirty = true
   }
@@ -512,11 +638,13 @@ export class GameServer {
           .map((n) => ({ id: n.id, n: n.name, x: n.x, z: n.z, hp: n.hp, mhp: n.maxHp, p: n.profession, st: n.state, ls: n.lifeState, guard: n.isGuard, ins: n.inside })),
         monsters: [...this.monsters.values()]
           .filter((m) => !m.dead && near(m.x, m.z))
-          .map((m) => ({ id: m.id, t: m.typeId, n: m.name, x: m.x, z: m.z, hp: m.hp, mhp: m.maxHp, lv: m.level, raider: m.raider })),
+          .map((m) => ({ id: m.id, t: m.typeId, n: m.name, x: m.x, z: m.z, hp: m.hp, mhp: m.maxHp, lv: m.level, raider: m.raider, evo: m.evoStage })),
         self: {
           x: p.x, z: p.z, hp: Math.round(p.hp), mhp: p.maxHp, mp: Math.round(p.mp), mmp: p.maxMp,
           xp: p.xp, gold: p.gold, inv: p.inventory, dead: p.dead,
           respawnIn: p.dead ? Math.max(0, (p.respawnAt - now) / 1000) : 0,
+          skillPoints: p.skillPoints, bonus: p.bonus, quests: p.quests,
+          effects: p.effects.map((e) => ({ id: e.id, n: e.name, icon: e.icon, kind: e.kind, sec: Math.max(0, Math.round((e.until - now) / 1000)) })),
         },
       }
       // Bâtiments + projets dans le rayon d'intérêt (états = vérité serveur)

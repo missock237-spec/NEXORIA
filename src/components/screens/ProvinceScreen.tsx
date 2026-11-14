@@ -10,7 +10,7 @@ import { useCreatorStore } from '@/lib/store'
 import { playerInput } from '@/lib/game/runtime'
 import { useMovementKeyboard, VirtualJoystick } from '@/components/ui-game/Controls'
 import { provinceNet } from '@/lib/game/province/network'
-import { PROVINCE_SIZE, DUNGEON, VILLAGE, CITY } from '@/lib/game/province/world-data'
+import { PROVINCE_SIZE, DUNGEON, VILLAGE, CITY, QUEST_RANKS } from '@/lib/game/province/world-data'
 import { ProvinceWorld, type NearTarget } from '@/components/three/province/ProvinceWorld'
 import { WebGLErrorBoundary } from '@/components/three/WebGLErrorBoundary'
 
@@ -20,6 +20,8 @@ export function ProvinceScreen() {
   const [showChat, setShowChat] = useState(!isMobile)
   const [chatInput, setChatInput] = useState('')
   const [portrait, setPortrait] = useState(false)
+  const [showSkills, setShowSkills] = useState(false)
+  const [showOffers, setShowOffers] = useState(false)
   const [, force] = useState(0)
   const inputRef = useRef(playerInput)
   const cameraDragRef = useRef(0)
@@ -70,6 +72,8 @@ export function ProvinceScreen() {
       if (e.code === 'KeyE') interact()
       if (e.code === 'KeyT' && near?.kind === 'project') provinceNet.sendWork(near.id)
       if (e.code === 'KeyA' && e.ctrlKey) attackRef.current?.(true)
+      if (e.code === 'KeyC') setShowSkills((v) => !v)
+      if (e.code === 'KeyJ') setShowOffers((v) => !v)
       if (e.code === 'Enter') setShowChat(true)
     }
     window.addEventListener('keydown', onKey)
@@ -134,6 +138,8 @@ export function ProvinceScreen() {
   const dead = self?.dead ?? false
   const xpNext = 100 * Math.pow(self?.level ?? 1, 1.5)
   const activeEvent = provinceNet.events.find((e) => e.status === 'ACTIVE')
+  const rankColor = (r?: string) => (r && r in QUEST_RANKS ? QUEST_RANKS[r as keyof typeof QUEST_RANKS].color : '#8a80a0')
+  const RANK_COLORS: Record<string, string> = { F: rankColor('F'), E: rankColor('E'), D: rankColor('D'), C: rankColor('C'), B: rankColor('B'), A: rankColor('A'), S: rankColor('S') }
 
   return (
     <div
@@ -199,15 +205,112 @@ export function ProvinceScreen() {
         <Minimap />
       </div>
 
-      {/* ── Quêtes (gauche) ── */}
+      {/* ── Quêtes actives (gauche) — rangs F→S ── */}
       {(self?.quests?.length ?? 0) > 0 && (
-        <div className="pointer-events-none absolute left-3 top-40 z-10 max-w-[220px] rounded-sm border border-[#b8985c44] bg-[#0c0a14cc] px-3 py-2 backdrop-blur-sm">
-          <div className="text-[9px] font-black uppercase tracking-widest text-[#8a80a0]">Quêtes</div>
+        <div className="pointer-events-none absolute left-3 top-40 z-10 max-w-[230px] rounded-sm border border-[#b8985c44] bg-[#0c0a14cc] px-3 py-2 backdrop-blur-sm">
+          <div className="text-[9px] font-black uppercase tracking-widest text-[#8a80a0]">Quêtes (J : offres)</div>
           {self!.quests.map((q) => (
             <div key={q.id} className={`mt-1 text-[11px] ${q.done ? 'text-[#7ad87a] line-through' : 'text-[#e8d8b0]'}`}>
-              {q.targetName} : {q.have}/{q.need} {q.done ? '— accomplie' : `→ ${q.rewardGold} or, ${q.rewardXp} XP`}
+              {q.rank && (
+                <span className="mr-1 inline-block rounded-sm px-1 text-[9px] font-black" style={{ background: `${RANK_COLORS[q.rank] ?? '#8a80a0'}33`, color: RANK_COLORS[q.rank] ?? '#8a80a0' }}>
+                  {q.rank}
+                </span>
+              )}
+              {q.title ?? q.targetName} : {q.have}/{q.need}{!q.done && ` → ${q.rewardGold} or, ${q.rewardXp} XP`}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* ── Effets actifs (sous les barres) ── */}
+      {provinceNet.effects.length > 0 && (
+        <div className="pointer-events-none absolute left-3 top-32 z-10 flex gap-1">
+          {provinceNet.effects.map((e) => (
+            <div key={e.id} title={`${e.n} (${e.sec}s)`} className={`rounded-sm border px-1.5 py-0.5 text-[11px] backdrop-blur-sm ${e.kind === 'buff' ? 'border-[#7ad87a66] bg-[#0c2a14cc]' : 'border-[#e84a3a66] bg-[#2a0c0ccc]'}`}>
+              {e.icon}<span className="ml-0.5 text-[8px] text-[#8a80a0]">{e.sec}s</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── Boutons panneau (compétences / offres) ── */}
+      <div className="absolute right-3 top-[168px] z-10 flex flex-col items-end gap-1 sm:top-[212px]">
+        {(self?.skillPoints ?? 0) > 0 && (
+          <button onClick={() => setShowSkills(true)} className="animate-pulse rounded-sm border border-[#d4b87888] bg-[#2a2410cc] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-[#ffe8a0] backdrop-blur-sm">
+            ✦ {self!.skillPoints} point(s) — Compétences (C)
+          </button>
+        )}
+        <button onClick={() => setShowOffers((v) => !v)} className="rounded-sm border border-[#b8985c55] bg-[#0c0a14cc] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-[#d4b878] backdrop-blur-sm">
+          Quêtes disponibles (J) {provinceNet.offers.length > 0 && `· ${provinceNet.offers.length}`}
+        </button>
+      </div>
+
+      {/* ── Panel compétences (mise à niveau PV/MP/ATK/DEF) ── */}
+      {showSkills && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowSkills(false)}>
+          <div className="w-[min(460px,90vw)] rounded-sm border border-[#b8985c66] bg-[#14101ecc] p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-black uppercase tracking-widest text-[#d4b878]">Mise à niveau des compétences</div>
+              <span className="rounded-sm bg-[#2a2038] px-2 py-0.5 text-[10px] font-black text-[#ffe8a0]">{self?.skillPoints ?? 0} point(s)</span>
+            </div>
+            <p className="mt-1 text-[11px] text-[#8a80a0]">Chaque niveau accorde 2 points. Les bonus sont permanents et serveur-autoritaires.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {([
+                ['pv', `❤️ PV max ${self?.maxHp ?? 0}`, `actuels : ${self?.bonus?.pv ?? 0} pts`],
+                ['mp', `💧 Mana max ${self?.maxMp ?? 0}`, `actuels : ${self?.bonus?.mp ?? 0} pts`],
+                ['atk', `⚔️ Attaque ${self?.atk ?? '—'}`, `actuels : ${self?.bonus?.atk ?? 0} pts`],
+                ['def', `🛡️ Défense ${self?.def ?? '—'}`, `actuels : ${self?.bonus?.def ?? 0} pts`],
+              ] as const).map(([stat, label, sub]) => (
+                <button
+                  key={stat}
+                  onClick={() => provinceNet.sendUpgrade(stat)}
+                  disabled={(self?.skillPoints ?? 0) <= 0}
+                  className="rounded-sm border border-[#b8985c55] bg-[#0c0a14aa] p-2 text-left active:scale-95 disabled:opacity-40"
+                >
+                  <div className="text-[12px] font-bold text-[#e8d8b0]">{label}</div>
+                  <div className="text-[10px] text-[#8a80a0]">{sub} — cliquer pour +1 point</div>
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setShowSkills(false)} className="mt-3 min-h-[36px] w-full rounded-sm border border-[#b8985c55] text-[10px] font-black uppercase tracking-widest text-[#d4b878]">Fermer</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Panel offres de quêtes (rangs F→S) ── */}
+      {showOffers && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowOffers(false)}>
+          <div className="max-h-[70vh] w-[min(520px,92vw)] overflow-y-auto rounded-sm border border-[#b8985c66] bg-[#14101ecc] p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="text-xs font-black uppercase tracking-widest text-[#d4b878]">Tableau des quêtes — rang F → S</div>
+            <div className="mt-1 text-[10px] text-[#8a80a0]">Plus le rang est élevé, plus la quête est difficile (et mieux récompensée). F Facile · E Simple · D Modéré · C Éprouvant · B Périlleux · A Mortel · S Haut risque.</div>
+            {provinceNet.offers.length === 0 && <p className="mt-3 text-sm text-[#8a80a0]">Aucune offre pour l'instant — la situation du village et des PNJ en génère automatiquement.</p>}
+            {provinceNet.offers.map((o) => {
+              const accepted = self?.quests?.some((q) => q.id === o.id && !q.done)
+              return (
+                <div key={o.id} className="mt-2 rounded-sm border border-[#b8985c44] bg-[#0c0a14aa] p-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-sm px-1.5 py-0.5 text-[10px] font-black" style={{ background: `${RANK_COLORS[o.rank] ?? '#8a80a0'}33`, color: RANK_COLORS[o.rank] ?? '#8a80a0' }}>RANG {o.rank}</span>
+                    <span className="text-[12px] font-bold text-[#e8d8b0]">{o.title}</span>
+                    <span className="ml-auto text-[9px] text-[#8a80a0]">{o.sec}s</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-[#c8c0d8]">{o.description}</p>
+                  <div className="mt-1 flex items-center gap-3 text-[10px] text-[#8a80a0]">
+                    <span>📌 {o.giverName}</span>
+                    <span className="text-[#e8c860]">◆ {o.rewardGold} or</span>
+                    <span>✦ {o.rewardXp} XP</span>
+                    {o.rewardProsperity > 0 && <span>⌂ +{o.rewardProsperity} prospérité</span>}
+                    {o.rewardEffect && <span>✨ effet bonus</span>}
+                  </div>
+                  {accepted ? (
+                    <button onClick={() => provinceNet.sendQuestAction('abandon', o.id)} className="mt-2 min-h-[30px] w-full rounded-sm border border-[#e84a3a55] text-[10px] font-black uppercase tracking-widest text-[#ff8a7a]">Abandonner</button>
+                  ) : (
+                    <button onClick={() => provinceNet.sendQuestAction('accept', o.id)} className="mt-2 min-h-[30px] w-full rounded-sm border border-[#d4b87855] bg-[#2a2410aa] text-[10px] font-black uppercase tracking-widest text-[#ffe8a0] active:scale-95">Accepter</button>
+                  )}
+                </div>
+              )
+            })}
+            <button onClick={() => setShowOffers(false)} className="mt-3 min-h-[36px] w-full rounded-sm border border-[#b8985c55] text-[10px] font-black uppercase tracking-widest text-[#d4b878]">Fermer</button>
+          </div>
         </div>
       )}
 
@@ -290,13 +393,29 @@ export function ProvinceScreen() {
         )}
       </div>
 
-      {/* ── Dialogue Gen3ia ── */}
+      {/* ── Dialogue Gen3ia (avec offres de quête du PNJ) ── */}
       {provinceNet.dialogue && (
         <div className="absolute inset-0 z-20 flex items-end justify-center bg-black/30 pb-24" onClick={() => { provinceNet.dialogue = null; force((v) => v + 1) }}>
           <div className="w-[min(520px,86vw)] rounded-sm border border-[#b8985c66] bg-[#14101ecc] p-4 backdrop-blur-md" onClick={(e) => e.stopPropagation()}>
             <div className="text-xs font-black uppercase tracking-widest text-[#d4b878]">{provinceNet.dialogue.name}</div>
             {provinceNet.dialogue.lines.map((l, i) => (
               <p key={i} className="mt-2 text-sm leading-relaxed text-[#e8e0d0]">« {l} »</p>
+            ))}
+            {(provinceNet.dialogue.offers ?? []).map((o) => (
+              <div key={o.id} className="mt-2 rounded-sm border border-[#b8985c44] bg-[#0c0a14aa] p-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-sm px-1.5 py-0.5 text-[10px] font-black" style={{ background: `${rankColor(o.rank)}33`, color: rankColor(o.rank) }}>RANG {o.rank}</span>
+                  <span className="text-[12px] font-bold text-[#e8d8b0]">{o.title}</span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#c8c0d8]">{o.description}</p>
+                <div className="mt-1 text-[10px] text-[#e8c860]">◆ {o.rewardGold} or · ✦ {o.rewardXp} XP</div>
+                <button
+                  onClick={() => { provinceNet.sendQuestAction('accept', o.id); provinceNet.dialogue = null; force((v) => v + 1) }}
+                  className="mt-1 min-h-[30px] w-full rounded-sm border border-[#d4b87855] bg-[#2a2410aa] text-[10px] font-black uppercase tracking-widest text-[#ffe8a0] active:scale-95"
+                >
+                  Accepter cette quête
+                </button>
+              </div>
             ))}
             <button onClick={() => { provinceNet.dialogue = null; force((v) => v + 1) }} className="mt-3 min-h-[36px] w-full rounded-sm border border-[#b8985c55] text-[10px] font-black uppercase tracking-widest text-[#d4b878]">Fermer</button>
           </div>
@@ -372,7 +491,7 @@ function Minimap() {
         ctx.fillRect(px(n.x) - 1, px(n.z) - 1, 2.4, 2.4)
       }
       for (const m of provinceNet.monsters.values()) {
-        ctx.fillStyle = m.raider ? '#ff7a30' : '#e84a3a'
+        ctx.fillStyle = m.raider ? '#ff7a30' : m.evo > 0 ? '#ffd23b' : '#e84a3a'
         ctx.fillRect(px(m.x) - 1.5, px(m.z) - 1.5, 3, 3)
       }
       for (const p of provinceNet.players.values()) {

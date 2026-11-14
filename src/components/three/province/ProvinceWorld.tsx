@@ -136,11 +136,19 @@ function EntitiesLayer({ onNear }: { onNear: (n: NearTarget | null) => void }) {
           </mesh>
         </group>
       ))}
-      {/* Monstres */}
+      {/* Monstres — les ÉVOLUÉS sont plus grands et rougeoyants (apparence modifiée) */}
       {[...provinceNet.monsters.values()].map((m) => (
         <group key={'m_' + m.id} ref={(g) => { if (g) groupRefs.current.set('m_' + m.id, g) }} position={[m.x, heightAt(m.x, m.z), m.z]}>
-          {m.typeId === 'colosse' ? <BossFigure /> : <MonsterFigure raider={m.raider} />}
-          <HealthBar hp={m.hp} mhp={m.mhp} y={m.typeId === 'colosse' ? 4.6 : 2.0} />
+          <group scale={m.evo > 0 ? 1.35 : 1}>
+            {m.typeId === 'colosse' ? <BossFigure /> : <MonsterFigure raider={m.raider} evolved={m.evo > 0} />}
+          </group>
+          {m.evo > 0 && (
+            <mesh position={[0, 1.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[1.1, 1.5, 20]} />
+              <meshBasicMaterial color="#e84a3a" transparent opacity={0.45} />
+            </mesh>
+          )}
+          <HealthBar hp={m.hp} mhp={m.mhp} y={m.typeId === 'colosse' ? 4.6 : m.evo > 0 ? 2.7 : 2.0} />
         </group>
       ))}
       <NearDetector onNear={onNear} />

@@ -28,6 +28,9 @@ export interface NetProject { id: string; progress: number; deposited: Record<st
 export interface NetChat { from: string; text: string; at: number }
 export interface NetToast { msg: string; kind: string; at: number }
 export interface NetEvent { id: string; type: string; title: string; description: string; zone: string; status: string; startedAt: number; endedAt: number | null; consequences: string[]; participants: string[] }
+export interface NetEffect { id: string; n: string; icon: string; kind: 'buff' | 'debuff'; sec: number }
+export interface NetQuest { id: string; kind: string; rank?: string; title?: string; targetName: string; need: number; have: number; rewardGold: number; rewardXp: number; done: boolean }
+export interface NetOffer { id: string; rank: string; kind: string; title: string; description: string; giverName: string; need: number; targetName: string; rewardGold: number; rewardXp: number; rewardProsperity: number; rewardEffect?: string | null; sec: number }
 export interface NetSelf {
   characterId: string
   name: string
@@ -42,7 +45,11 @@ export interface NetSelf {
   maxMp: number
   gold: number
   inventory: Record<string, number>
-  quests: { id: string; targetName: string; need: number; have: number; rewardGold: number; rewardXp: number; done: boolean }[]
+  quests: NetQuest[]
+  skillPoints: number
+  bonus: { pv: number; mp: number; atk: number; def: number }
+  atk?: number
+  def?: number
   dead: boolean
 }
 
@@ -60,14 +67,16 @@ class ProvinceNetwork {
   dungeon = { doorState: 'INTACT', doorHp: 120, bossAlive: true, switches: [] as string[], chests: [] as string[] }
   players = new Map<string, NetEntity>()
   npcs = new Map<string, NetEntity & { profession: string | null; state: string; lifeState: string; isGuard: boolean; inside: boolean }>()
-  monsters = new Map<string, NetEntity & { typeId: string; raider: boolean }>()
+  monsters = new Map<string, NetEntity & { typeId: string; raider: boolean; evo: number }>()
   deadNpcs: { id: string; name: string; x: number; z: number }[] = []
   buildings = new Map<string, NetBuilding>()
   projects = new Map<string, NetProject>()
   events: NetEvent[] = []
   chat: NetChat[] = []
   toasts: NetToast[] = []
-  dialogue: { npcId: string; name: string; lines: string[] } | null = null
+  dialogue: { npcId: string; name: string; lines: string[]; offers?: { id: string; rank: string; title: string; description: string; rewardGold: number; rewardXp: number }[] } | null = null
+  offers: NetOffer[] = []
+  effects: NetEffect[] = []
   lootBanner: { gold: number; drops: string[]; from: string; at: number } | null = null
   levelUp: { level: number; at: number } | null = null
   deathAt = 0
@@ -156,6 +165,7 @@ class ProvinceNetwork {
         this.deadNpcs = (w.npcs ?? []).filter((n: { ls: string }) => n.ls === 'DEAD').map((n: { id: string; n: string; x: number; z: number }) => ({ id: n.id, name: n.n, x: n.x, z: n.z }))
         for (const b of w.buildings ?? []) this.buildings.set(b.id, b)
         for (const p of w.projects ?? []) this.projects.set(p.id, p)
+        this.offers = w.offers ?? []
         done()
       })
 
@@ -195,6 +205,30 @@ class ProvinceNetwork {
       socket.on('monster_died', (m: { id: string }) => {
         this.monsters.delete(m.id)
       })
+      socket.on('monster_evolved', (m: { id: string; name: string; stage: number }) => {
+        const cur = this.monsters.get(m.id)
+        if (cur) {
+          cur.evo = m.stage
+          cur.name = m.name
+        }
+      })
+      socket.on('npc_arrived', (n: { id: string; name: string; profession: string | null; x?: number; z?: number }) => {
+        this.npcs.set(n.id, { ...blankEntity(n.id, n.name, n.x ?? 0, n.z ?? 40, 60, 60), profession: n.profession, state: 'idle', lifeState: 'ALIVE', isGuard: false, inside: false })
+      })
+      socket.on('quest_available', () => { /* le toast affiche l'offre ; la liste arrive par offers_update */ })
+      socket.on('offers_update', (o: { offers: NetOffer[] }) => {
+        this.offers = o.offers
+      })
+      socket.on('quest_completed', () => { /* récompenses annoncées par toast ; snapshot met à jour les quêtes */ })
+      socket.on('upgraded', (u: { skillPoints: number; bonus: NetSelf['bonus']; maxHp: number; maxMp: number; atk: number; def: number }) => {
+        if (!this.self) return
+        this.self.skillPoints = u.skillPoints
+        this.self.bonus = u.bonus
+        this.self.maxHp = u.maxHp
+        this.self.maxMp = u.maxMp
+        this.self.atk = u.atk
+        this.self.def = u.def
+      })
       socket.on('npc_died', (n: { id: string }) => {
         const npc = this.npcs.get(n.id)
         if (npc) npc.lifeState = 'DEAD'
@@ -217,8 +251,12 @@ class ProvinceNetwork {
     prosperity: number
     players: { id: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; rc: string; cl: string; dead: boolean }[]
     npcs: { id: string; n: string; x: number; z: number; hp: number; mhp: number; p: string | null; st: string; ls: string; guard: boolean; ins: boolean }[]
-    monsters: { id: string; t: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; raider: boolean }[]
-    self: { x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number; inv: Record<string, number>; dead: boolean; respawnIn: number }
+    monsters: { id: string; t: string; n: string; x: number; z: number; hp: number; mhp: number; lv: number; raider: boolean; evo: number }[]
+    self: {
+      x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number
+      inv: Record<string, number>; dead: boolean; respawnIn: number
+      skillPoints: number; bonus: NetSelf['bonus']; effects: NetEffect[]; quests: NetQuest[]
+    }
     buildings?: NetBuilding[]
     projects?: NetProject[]
   }) {
@@ -235,6 +273,10 @@ class ProvinceNetwork {
       this.self.gold = s.self.gold
       this.self.inventory = s.self.inv
       this.self.dead = s.self.dead
+      this.self.skillPoints = s.self.skillPoints
+      this.self.bonus = s.self.bonus
+      this.self.quests = s.self.quests
+      this.effects = s.self.effects
       this.respawnIn = s.self.respawnIn
       if (s.self.dead) this.deathAt = this.deathAt || Date.now()
       else this.deathAt = 0
@@ -296,8 +338,10 @@ class ProvinceNetwork {
         cur.tz = m.z
         cur.hp = m.hp
         cur.mhp = m.mhp
+        cur.evo = m.evo
+        cur.name = m.n
       } else {
-        this.monsters.set(m.id, { ...blankEntity(m.id, m.n, m.x, m.z, m.hp, m.mhp, m.lv), typeId: m.t, raider: m.raider })
+        this.monsters.set(m.id, { ...blankEntity(m.id, m.n, m.x, m.z, m.hp, m.mhp, m.lv), typeId: m.t, raider: m.raider, evo: m.evo })
       }
     }
     for (const id of [...this.monsters.keys()]) if (!seenM.has(id)) this.monsters.delete(id)
@@ -310,7 +354,7 @@ class ProvinceNetwork {
   // Interpolation des entités distantes (appelée chaque frame)
   interpolate(dt: number) {
     const step = Math.min(1, INTERP_SPEED * dt)
-    const move = (e: { x: number; z: number; tx: number; tz: number }) => {
+    const move = (e: { x: number; z: number; tx: number; tz: number; moving: boolean }) => {
       e.x += (e.tx - e.x) * step
       e.z += (e.tz - e.z) * step
       e.moving = Math.hypot(e.tx - e.x, e.tz - e.z) > 0.25
@@ -343,6 +387,14 @@ class ProvinceNetwork {
   sendWork(buildingId: string) {
     if (!this.ready) return
     this.socket!.emit('work', { buildingId })
+  }
+  sendUpgrade(stat: 'pv' | 'mp' | 'atk' | 'def') {
+    if (!this.ready) return
+    this.socket!.emit('upgrade', { stat })
+  }
+  sendQuestAction(action: 'accept' | 'abandon' | 'turnin', questId: string) {
+    if (!this.ready) return
+    this.socket!.emit('quest', { action, questId })
   }
   sendChat(text: string) {
     if (!this.ready) return

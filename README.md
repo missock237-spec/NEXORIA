@@ -56,9 +56,25 @@ le monde à neuf : `bun scripts/reset_dev_world.ts`.
 
 Tests :
 ```bash
-bun scripts/test_world_sim.mjs       # monde persistant — 51 assertions
+bun scripts/test_world_sim.mjs       # monde persistant — 70 assertions
 python3 scripts/test_arenas_api.py   # arènes & anti-triche — 40 assertions (jeu web lancé)
 ```
+
+## Systèmes de jeu (mise à jour « Quêtes, monstres & progression »)
+
+Tous serveur-autoritaires, couverts par la suite `test_world_sim.mjs` (70 assertions) :
+
+| Système | Fonctionnement |
+|---|---|
+| **Quêtes à rangs F→S** | Tableau des quêtes (touche **J**) — rangs F, E, D, C, B, A, S : plus le rang est élevé, plus la quête est difficile et récompensée. Chaque quête a des **conditions d'activation** (niveau minimal par rang, donneur vivant, situation toujours réelle) et des **conditions de fin** explicites (hunt: abattages · gather: dépôt au chantier/remise au PNJ · visit: zone atteinte · defend: invasion repoussée). |
+| **Quêtes aléatoires par situation des PNJ** | Le monde scanne sa situation toutes les 12 s : PNJ blessé → quête de soins (D), bâtiment en ruine → matériaux (C), invasion → défense (A), monstre aux portes → chasse (D), mort définitive → vengeance pour la famille (B), monstre ÉVOLUÉ → chasse d'élite (S), patrouilles/livraisons (F/E). Les PNJ proposent aussi leurs offres en dialogue (E). |
+| **Récompenses de quête** | Or, XP, objets (potions), effet bénéfique et **prospérité du village** selon le rang — annoncées par le Héraut. |
+| **Effets (buffs/débuffs)** | Poison, saignement, brûlure, gel, faiblesse, bénédiction, banquet, inspiration : dégâts/régénération périodiques, modificateurs de stats, expiration — icônes affichées sous les barres. Les monstres à affinité infligent leurs effets à leurs victimes. |
+| **Monstres aléatoires** | Un spawner crée périodiquement des variantes sauvages (Écarlate, Cendré, Venimeux, Glacé, Spectral…) hors des habitations, avec plafond de population. |
+| **Évolution des monstres** | Kills ≥ 20 (joueurs + PNJ) ET (coup fatal reçu OU danger réel ≤ 15 % PV) → le monstre ÉVOLUE au lieu de mourir : **toutes ses capacités +30 %**, apparence modifiée (silhouette, teinte, cornes, aura), annoncée à toute la province. Kills et stade persistent au redémarrage. |
+| **Remplacement des PNJ** | La mort définitive reste irréversible, mais après 2 jours en jeu un **nouveau venu** arrive et reprend le métier (et la maison) du défunt — le village ne meurt jamais de sa population. Le rendez-vous survit au redémarrage. |
+| **Mise à niveau des compétences** | Chaque niveau accorde 2 points (touche **C**) : +10 PV max, +8 mana max, +2 attaque, +1 défense par point — permanents et persistés. |
+| **Perso personnalisé** | Créateur complet (visage 10 paramètres, cheveux, corps, marques, options raciales) + **teinte de vêtements** et **teinte de l'arme de départ** (6 palettes), validées serveur. |
 
 ## Démarrage rapide (génération procédurale du monde)
 

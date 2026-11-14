@@ -49,13 +49,18 @@ export class CombatService {
     }
 
     // Dégâts calculés serveur (atk - défense + variance déterministe côté serveur)
+    // Les effets actifs du joueur modifient l'attaque (bénédiction, faiblesse…)
     const tDef = target.typeId === 'colosse' ? 10 : 2 + target.level
-    const base = skill ? p.atkMag * COMBAT.skillDamageMult : p.atk
+    const base = (skill ? p.atkMag * COMBAT.skillDamageMult : p.atk) * this.gs.effects.statMult(p, skill ? 'atkMag' : 'atk')
     const dmg = Math.max(1, Math.round(base * (0.9 + Math.random() * 0.25) - tDef * 0.6))
     target.hp -= dmg
     this.gs.broadcast('combat', { by: p.characterId, byName: p.name, target: target.id, targetName: target.name, dmg, kind: skill ? 'skill' : 'melee', killed: target.hp <= 0 })
-    if (target.hp <= 0) this.killMonster(target, `player:${p.characterId}`, p)
-    else if (target.state === 'idle' || target.state === 'return') {
+    if (target.hp <= 0) {
+      // ÉVOLUTION : kills ≥ 20 + coup fatal → le monstre évolue et SURVIT (+30 % partout)
+      if (!this.gs.monster.maybeEvolveOnLethal(target, p.name)) {
+        this.killMonster(target, `player:${p.characterId}`, p)
+      }
+    } else if (target.state === 'idle' || target.state === 'return') {
       target.state = 'chase'
       target.targetKind = 'player'
       target.targetId = p.characterId
@@ -93,7 +98,8 @@ export class CombatService {
         if (Math.random() < MONSTER.dropPierre) { inv.pierre = (inv.pierre ?? 0) + 1; drops.push('1 pierre') }
         if (Math.random() < MONSTER.dropFer) { inv.fer = (inv.fer ?? 0) + 1; drops.push('1 fer') }
       }
-      this.gs.gen3ia.onQuestProgress(byPlayer, m.typeId)
+      this.gs.quest.onMonsterKilledByPlayer(byPlayer, m.id, m.typeId)
+      if (m.raider && m.eventId) this.gs.quest.onRaiderKilledByPlayer(byPlayer, m.eventId)
       this.gs.sendToPlayer(byPlayer, 'loot', { gold, drops, from: m.name })
       byPlayer.dirty = true
     }
@@ -162,9 +168,13 @@ export class CombatService {
             m.lastAttackAt = now
             if (t.kind === 'player') {
               const p = t.player!
-              const dmg = Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2) - p.def * 0.5))
+              const dmg = Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2) - p.def * this.gs.effects.statMult(p, 'def') * 0.5))
               this.gs.broadcast('combat', { by: m.id, byName: m.name, target: p.characterId, targetName: p.name, dmg, kind: 'monster', killed: p.hp - dmg <= 0 })
               this.gs.hurtPlayer(p, dmg, m.name, now)
+              // Affinité du monstre : peut infliger un effet (poison, gel…)
+              if (m.affinity && !p.dead && Math.random() < 0.35) this.gs.effects.apply(p, m.affinity, m.name, now)
+              // Comptage des victimes (alimente l'évolution)
+              if (p.dead) this.gs.monster.onMonsterKill(m)
             } else if (t.kind === 'npc') {
               const n = t.npc!
               const dmg = Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2)))
@@ -213,9 +223,11 @@ export class CombatService {
         m.lastAttackAt = now
         if (contact.kind === 'player') {
           const p = contact.player!
-          const dmg = Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2) - p.def * 0.5))
+          const dmg = Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2) - p.def * this.gs.effects.statMult(p, 'def') * 0.5))
           this.gs.broadcast('combat', { by: m.id, byName: m.name, target: p.characterId, targetName: p.name, dmg, kind: 'monster', killed: p.hp - dmg <= 0 })
           this.gs.hurtPlayer(p, dmg, m.name, now)
+          if (m.affinity && !p.dead && Math.random() < 0.35) this.gs.effects.apply(p, m.affinity, m.name, now)
+          if (p.dead) this.gs.monster.onMonsterKill(m)
         } else {
           this.gs.npc.hurtNpc(contact.npc!, Math.max(1, Math.round(m.damage * (0.9 + Math.random() * 0.2))), m, now)
         }

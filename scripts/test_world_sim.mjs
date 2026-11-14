@@ -236,6 +236,7 @@ async function main() {
   const aliveCivilians = (c1.welcome?.npcs ?? []).filter((x) => x.ls !== 'DEAD' && !x.guard)
   const victim = candidates.find((id) => aliveCivilians.some((x) => x.id === id)) ?? aliveCivilians[0]?.id
   ok(!!victim, `victime sélectionnée parmi les PNJ vivants : ${victim}`)
+  const victimProf = (c1.welcome?.npcs ?? []).find((x) => x.id === victim)?.p ?? null
   const killRes = await admin(c1, 'kill_npc', { id: victim })
   ok(!!killRes?.data && killRes.data.lifeState === 'DEAD', `kill_npc exécuté (${killRes?.data?.lifeState ?? killRes?.data?.error ?? 'sans réponse'})`)
   const death = await waitEvent(c1, 'npc_died', (d) => d.id === victim, 6000)
@@ -375,6 +376,136 @@ async function main() {
   const st2 = await admin(re3, 'status')
   ok(st2?.data?.ticks > adminSt?.data?.ticks, `simulation active sans joueur connecté (ticks ${adminSt?.data?.ticks} → ${st2?.data?.ticks})`)
   re3.socket.disconnect()
+
+  // ── T12 : Quêtes par situation + rangs F→S + récompenses ──
+  console.log('\n— T12 Quêtes par situation, rangs F→S et récompenses —')
+  const re4 = await connectSim(cookie, charId)
+  ok(!!re4.welcome, 'reconnexion (système de quêtes)')
+  // Montée de niveau préalable : les rangs élevés exigent un niveau minimum
+  // (condition d'activation par rang — le rang A exige le niveau 5)
+  await admin(re4, 'add_xp', { xp: 9000 })
+  await waitEvent(re4, 'snapshot', (d) => (d.self?.level ?? 1) >= 5, 6000)
+  // 12.1 Invasion → quête de défense (rang A), activation + fin + récompenses
+  await admin(re4, 'force_invasion')
+  await waitEvent(re4, 'event_start', (e) => e.type === 'INVASION', 6000)
+  const defOffer = await waitEvent(re4, 'quest_available', (q) => q.rank === 'A', 16000)
+  ok(!!defOffer, `invasion → quête de défense proposée (rang ${defOffer?.rank} : ${defOffer?.title ?? ''})`)
+  if (defOffer) {
+    re4.socket.emit('quest', { action: 'accept', questId: defOffer.id })
+    const acc = await waitEvent(re4, 'toast', (t) => String(t.msg).includes('acceptée'), 4000)
+    ok(!!acc, 'condition d\'activation remplie → quête acceptée')
+    // Fin de la quête : abattre 2 raiders (conditions de fin par kind=defend)
+    let raidK = 0
+    const killedR = new Set()
+    for (let round = 0; round < 18 && raidK < 5; round++) {
+      const sn = await waitEvent(re4, 'snapshot', (d) => (d.monsters ?? []).some((m) => m.raider), 4000)
+      if (!sn) { await admin(re4, 'teleport', { x: -30, z: 0 }); await sleep(1200); continue }
+      const raider = sn.monsters.find((m) => m.raider && !killedR.has(m.id))
+      if (!raider) continue
+      await admin(re4, 'teleport', { x: raider.x + 1, z: raider.z + 1 })
+      await sleep(450)
+      for (let i = 0; i < 6 && !killedR.has(raider.id); i++) {
+        re4.socket.emit('attack', { targetId: raider.id })
+        await sleep(950)
+        const dead = re4.events.findLast((e) => e.ev === 'combat' && e.data.target === raider.id && e.data.killed)
+        if (dead) killedR.add(raider.id)
+      }
+      raidK = killedR.size
+    }
+    const qDone = await waitEvent(re4, 'quest_completed', (q) => q.rank === 'A', 9000)
+    ok(!!qDone, `quête rang A accomplie → récompenses : +${qDone?.gold ?? 0} or, +${qDone?.xp ?? 0} XP`)
+    const fxSnap = await waitEvent(re4, 'snapshot', (d) => (d.self?.effects ?? []).some((e) => e.id === 'benediction'), 6000)
+    ok(!!fxSnap, 'récompense d\'effet : Bénédiction de Solmère active sur le héros')
+    await waitEvent(re4, 'event_end', () => true, 9000)
+  }
+  // 12.2 Bâtiment détruit → quête de matériaux (rang C) finie par dépôt AU CHANTIER VISÉ
+  await admin(re4, 'damage_building', { id: 'forge_solmere', amount: 9999 })
+  // On attend SPÉCIFIQUEMENT l'offre visant la forge (d'autres bâtiments abîmés
+  // par l'invasion peuvent avoir généré leurs propres offres de rang C avant)
+  const matOffer = await waitEvent(re4, 'quest_available', (q) => q.rank === 'C' && q.buildingId === 'forge_solmere', 18000)
+  ok(!!matOffer, `bâtiment en ruine → quête de matériaux (rang C : ${matOffer?.title ?? ''})`)
+  if (matOffer) {
+    const offerId = matOffer.id
+    const targetBuilding = matOffer.buildingId ?? 'forge_solmere'
+    re4.socket.emit('quest', { action: 'accept', questId: offerId })
+    await sleep(600)
+    await admin(re4, 'give_materials')
+    await admin(re4, 'teleport', { x: -10, z: 33 })
+    re4.socket.emit('deposit', { buildingId: targetBuilding, material: 'bois', amount: 40 })
+    const matDone = await waitEvent(re4, 'quest_completed', (q) => q.rank === 'C', 9000)
+    ok(!!matDone, 'dépôt au chantier → quête C accomplie (fin par kind=gather)')
+    // Condition d'activation par niveau : un personnage de niveau 1 est refusé (rang C = niveau 3)
+    const { id: charIdLow } = await createCharacter(cookie, `Questeur${stamp % 10000}`)
+    const cLow = await connectSim(cookie, charIdLow)
+    ok(!!cLow.welcome, 'personnage de niveau 1 créé pour le test de palier')
+    cLow.socket.emit('quest', { action: 'accept', questId: offerId })
+    const refused = await waitEvent(cLow, 'toast', (t) => String(t.msg).includes('niveau'), 4000)
+    ok(!!refused, `rang C refusé sous le niveau requis (${refused?.msg})`)
+    cLow.socket.disconnect()
+  }
+
+  // 12.3 Mise à niveau : niveaux → points de compétence → achat de PV max
+  await admin(re4, 'add_xp', { xp: 6000 })
+  const lvlSnap = await waitEvent(re4, 'snapshot', (d) => (d.self?.skillPoints ?? 0) > 0, 6000)
+  ok(!!lvlSnap, `montée de niveau → points de compétence accordés (${lvlSnap?.self?.skillPoints} pt(s))`)
+  const maxHpBefore = (await waitEvent(re4, 'snapshot', () => true, 3000))?.self?.mhp
+  re4.socket.emit('upgrade', { stat: 'pv' })
+  const up = await waitEvent(re4, 'upgraded', () => true, 4000)
+  const maxHpAfter = (await waitEvent(re4, 'snapshot', (d) => d.self?.mhp > maxHpBefore, 5000))?.self?.mhp
+  ok(!!up && maxHpAfter > maxHpBefore, `PV max améliorés par point de compétence (${maxHpBefore} → ${maxHpAfter} PV)`)
+
+  // ── T13 : Évolution du monstre (≥20 kills + coup fatal → +30 %, apparence) ──
+  console.log('\n— T13 Évolution des monstres —')
+  await admin(re4, 'heal')
+  // La proie se déplace : on la RE-CIBLE à chaque salve depuis le snapshot frais
+  let preyId = null
+  let preyName = null
+  let evolvedEv = null
+  for (let round = 0; round < 8 && !evolvedEv; round++) {
+    const sn = await waitEvent(re4, 'snapshot', (d) => (d.monsters ?? []).some((m) => !m.raider && m.evo === 0), 5000)
+    const prey = (sn?.monsters ?? []).find((m) => !m.raider && m.evo === 0 && (preyId === null || m.id === preyId))
+    if (!prey) {
+      const sp = await admin(re4, 'spawn_wild')
+      if (sp?.x != null) await admin(re4, 'teleport', { x: sp.x + 2, z: sp.z + 2 })
+      await sleep(1500)
+      continue
+    }
+    if (preyId === null) {
+      preyId = prey.id
+      preyName = prey.n
+      await admin(re4, 'monster_set_kills', { id: prey.id, kills: 20 })
+    }
+    await admin(re4, 'teleport', { x: prey.x + 1, z: prey.z + 1 })
+    await sleep(400)
+    re4.socket.emit('attack', { targetId: prey.id })
+    await sleep(900)
+    evolvedEv = await waitEvent(re4, 'monster_evolved', (m) => m.id === preyId, 600)
+  }
+  ok(!!evolvedEv, `monstre ÉVOLUÉ au seuil de la mort (${evolvedEv?.name ?? preyName}) au lieu de mourir`)
+  const evoSnap = await waitEvent(re4, 'snapshot', (d) => (d.monsters ?? []).some((m) => m.id === preyId && m.evo === 1), 5000)
+  ok(!!evoSnap, 'apparence évoluée diffusée (evo=1 → silhouette et teinte modifiées côté 3D)')
+
+  // ── T14 : Effets (débuff DoT visible puis dégâts périodiques) ──
+  console.log('\n— T14 Effets (buffs/débuffs) —')
+  await admin(re4, 'clear_effects')
+  await admin(re4, 'heal')
+  await admin(re4, 'apply_effect', { effect: 'poison' })
+  const fx = await waitEvent(re4, 'snapshot', (d) => (d.self?.effects ?? []).some((e) => e.id === 'poison'), 5000)
+  ok(!!fx, 'effet Poison appliqué et transmis au HUD (icône débuff)')
+  const dot = await waitEvent(re4, 'self_hurt', (h) => h.by === 'Poison', 7000)
+  ok(!!dot, `dégâts périodiques du poison reçus (${dot?.hp} PV après tick)`)
+  await admin(re4, 'clear_effects')
+
+  // ── T15 : Remplacement d'un PNJ mort définitivement ──
+  console.log('\n— T15 Remplacement d’un PNJ après mort définitive —')
+  await admin(re4, 'force_replacement')
+  const arrived = await waitEvent(re4, 'npc_arrived', () => true, 6000)
+  ok(!!arrived, `nouveau venu arrivé : ${arrived?.name}`)
+  ok(String(arrived?.id ?? '').startsWith('npc_rep_'), 'id distinct — le défunt n\'a PAS respawné')
+  ok(arrived?.profession === victimProf, `le métier du défunt est repris (${victimProf})`)
+  const repSnap = await waitEvent(re4, 'snapshot', (d) => (d.npcs ?? []).some((n) => n.id === arrived?.id), 5000)
+  ok(!!repSnap, 'le remplaçant est vivant et visible dans la province')
+  re4.socket.disconnect()
 
   // ── BILAN ──
   console.log('\n═══════════════════════════════════════════════')
