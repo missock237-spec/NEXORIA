@@ -34,3 +34,4 @@ namespace Nexoria.Systems
 
         public float SnowlineDropM => Current == Season.Hiver ? WinterSnowlineDrop : 0f;
     }
+}

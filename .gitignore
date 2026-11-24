@@ -57,3 +57,16 @@ prompt
 server.log
 # Skills directory
 /skills/
+
+# Unity generated folders
+UnityProject/Library/
+UnityProject/Temp/
+UnityProject/Obj/
+UnityProject/Build/
+UnityProject/Builds/
+UnityProject/Logs/
+UnityProject/UserSettings/
+UnityProject/MemoryCaptures/
+UnityProject/*.csproj
+UnityProject/*.sln
+UnityProject/*.userprefs

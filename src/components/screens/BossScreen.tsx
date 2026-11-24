@@ -43,7 +43,7 @@ export function BossScreen() {
   useEffect(() => {
     startRef.current = Date.now()
     const ph = AETHERION_SPEC.phases[0]
-    setBanner({ title: ph.name, quote: ph.quote })
+    queueMicrotask(() => setBanner({ title: ph.name, quote: ph.quote }))
     const t = setTimeout(() => setBanner(null), 3800)
     return () => clearTimeout(t)
   }, [])

@@ -1,5 +1,6 @@
 // Compare les deux bases SQLite du projet (nouvelle instance sans .env pour nexoria.db)
-const { execSync } = require('node:child_process')
+import { execSync } from 'node:child_process'
+import { PrismaClient } from '@prisma/client'
 function dump(label, url) {
   try {
     execSync(`rm -rf /tmp/dbcheck && mkdir -p /tmp/dbcheck && cp ${url} /tmp/dbcheck/db.sqlite`, { cwd: '/home/z/my-project/nexoria' })
@@ -8,7 +9,6 @@ function dump(label, url) {
 }
 // Simple : utiliser bun avec DATABASE_URL explicite par base
 async function check(label, url) {
-  const { PrismaClient } = require('@prisma/client')
   const p = new PrismaClient({ datasourceUrl: url })
   try {
     const deaths = await p.npcDeath.findMany()

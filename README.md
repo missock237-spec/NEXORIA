@@ -4,6 +4,16 @@
 > tectonique → continents → climats → biomes → hydrologie → régions → terrains 3D
 > → végétation → civilisations → ruines → grottes → donjons → **10 Suprêmes**.
 
+## Cible Unity aventure
+
+Le dépôt contient désormais une cible Unity indépendante dans `UnityProject/`.
+Elle transforme la verticale slice en aventure 3D hors navigateur : scène de départ,
+déplacement troisième personne, caméra, cycle jour/nuit, streaming des chunks et
+préparation des builds PC/Android. Ouvrir `UnityProject/` dans Unity 2022.3 LTS,
+puis lancer `Assets/Scenes/Adventure.unity`. La cible Unity reste en migration :
+les exports finaux, les assets artistiques et le MMO mondial doivent encore être
+validés dans Unity Editor.
+
 ![Carte du monde](WorldData/maps/world_map.png)
 
 

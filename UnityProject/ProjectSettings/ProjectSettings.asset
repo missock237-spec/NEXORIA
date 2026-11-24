@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 26
+  productGUID: 4fdf1f9a5b5b4d7da6b9bc6f4a40c9de
+  AndroidProfiler: 0
+  defaultScreenOrientation: 4
+  targetDevice: 2
+  useOnDemandResources: 0
+  companyName: Nexoria
+  productName: NEXORIA Adventure
+  defaultCursor: {fileID: 0}
+  AndroidBundleVersionCode: 1
+  AndroidMinSdkVersion: 26
+  AndroidTargetSdkVersion: 34
+  iPhoneStrippingLevel: 0
+  bundleVersion: 0.1.0
+  metroPackageVersion: 1.0.0.0
+  applicationIdentifier:
+    Standalone: com.nexoria.adventure
+    Android: com.nexoria.adventure
+  scriptingBackend:
+    Standalone: 1
+    Android: 1
+  activeInputHandler: 0
+  apiCompatibilityLevelPerPlatform: {}
+  allowUnsafeCode: 0
+  useHDRDisplay: 0
+  colorSpace: 0
+  graphicsJobs: 0
+  stripEngineCode: 1
+  iPhoneBuildNumber: 0

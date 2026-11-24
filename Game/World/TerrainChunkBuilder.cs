@@ -27,7 +27,12 @@ namespace Nexoria.World
         /// <summary>Charge le raw16 d'une région (256² u16, little-endian).</summary>
         public static ushort[] LoadRegionRaw(string regionId)
         {
-            string path = Path.Combine(Application.streamingAssetsPath, "WorldData/heightmaps", regionId + ".raw16");
+            string root = Path.Combine(Application.streamingAssetsPath, "WorldData");
+#if UNITY_EDITOR
+            if (!Directory.Exists(root))
+                root = Path.GetFullPath(Path.Combine(Application.dataPath, "../../WorldData"));
+#endif
+            string path = Path.Combine(root, "heightmaps", regionId + ".raw16");
             byte[] bytes = File.ReadAllBytes(path);
             var raw = new ushort[RegionRes * RegionRes];
             Buffer.BlockCopy(bytes, 0, raw, 0, bytes.Length);

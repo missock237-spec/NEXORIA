@@ -96,7 +96,17 @@ namespace Nexoria.World
         }
 
         public string Path(string file) =>
-            PathCombine(Application.streamingAssetsPath, dataFolder, file);
+            ResolveDataPath(file);
+
+        private string ResolveDataPath(string file)
+        {
+            string streaming = PathCombine(Application.streamingAssetsPath, dataFolder, file);
+#if UNITY_EDITOR
+            if (!File.Exists(streaming))
+                return PathCombine(System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "../../WorldData")), file);
+#endif
+            return streaming;
+        }
 
         private static string PathCombine(params string[] parts)
         {

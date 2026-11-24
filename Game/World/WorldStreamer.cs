@@ -119,8 +119,9 @@ namespace Nexoria.World
                 lod = dist <= 2 ? 0 : (dist <= 4 ? 1 : 2);
             }
 
-            ushort[] raw = null;
-            yield return System.Threading.Tasks.Task.Run(() => raw = TerrainChunkBuilder.LoadRegionRaw(regionId));
+            // Yielding un Task dans une coroutine Unity ne garantit pas son attente.
+            // Le chargement RAW16 de la verticale slice reste donc déterministe ici.
+            ushort[] raw = TerrainChunkBuilder.LoadRegionRaw(regionId);
             if (raw == null) yield break;
 
             int localCx = slot.Cgx % 16, localCy = slot.Cgy % 16;

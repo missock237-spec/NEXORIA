@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Nexoria.Systems
@@ -61,5 +62,4 @@ namespace Nexoria.Systems
                 Apply(Profile.LOW);
         }
     }
-}
 }
