@@ -7,6 +7,7 @@ Moteur maison C++20 minimal, conçu pour séparer le serveur headless léger du 
 Construire progressivement un jeu d’aventure réaliste, évolutif et compilable sans Unity :
 
 - `nexoria_engine` : boucle fixe, état monde, joueurs et coordonnées de chunks ;
+- commandes joueur validées côté simulation, marche/course, gravité et collision avec le sol ;
 - `nexoria_server` : exécution headless pour VPS avec faible consommation mémoire ;
 - `nexoria_world_compiler` : validation/compilation des données procédurales ;
 - `nexoria_client_scene` : scène client indépendante avec caméra logique et chunks visibles ;
@@ -33,3 +34,5 @@ Avec `-DNEXORIA_BUILD_CLIENT=ON`, le client construit une scène logique autour 
 - validation automatique par le test CTest `client_smoke`.
 
 Cette couche ne dessine pas encore de pixels. Elle constitue l’interface entre la simulation et le futur backend OpenGL/Vulkan ou Android.
+
+Le cœur accepte maintenant un `PlayerCommand` par joueur (`move_x`, `move_z`, `sprint`). Les entrées sont normalisées et appliquées à 30 Hz avec vitesse de marche/course, gravité et maintien au-dessus du sol.

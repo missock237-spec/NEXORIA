@@ -3,7 +3,8 @@
 
 int main() {
     nexoria::WorldRuntime world;
-    world.add_player({1, {0.0f, 2.0f, 0.0f}, 100.0f});
+    world.add_player({1, {0.0f, 2.0f, 0.0f}, {}, 100.0f});
+    world.set_player_command(1, {0.0f, 1.0f, true});
     world.tick(1.0 / 30.0);
     nexoria::ClientScene scene;
     scene.sync(world);

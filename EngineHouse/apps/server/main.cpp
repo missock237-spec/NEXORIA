@@ -13,7 +13,8 @@ int main(int argc, char** argv) {
     }
 
     nexoria::WorldRuntime world;
-    world.add_player({1, {0.0f, 1.0f, 0.0f}, 100.0f});
+    world.add_player({1, {0.0f, 1.0f, 0.0f}, {}, 100.0f});
+    world.set_player_command(1, {0.0f, 1.0f, false});
     std::cout << nexoria::engine_version() << "\n";
     if (ticks > 0) {
         for (int i = 0; i < ticks; ++i) world.tick(1.0 / 30.0);

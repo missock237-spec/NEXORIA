@@ -15,6 +15,7 @@ Le serveur MMO ne doit pas charger de renderer, de textures ou de SDK graphique.
 - world compiler ;
 - client console de smoke test ;
 - scène client logique avec caméra et chunks visibles ;
+- commandes joueur, marche/course, gravité et collision simple avec le sol ;
 - image Docker de serveur ;
 - CI Linux GitHub Actions.
 
