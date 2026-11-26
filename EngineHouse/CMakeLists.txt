@@ -24,8 +24,14 @@ add_executable(nexoria_world_compiler tools/world_compiler/main.cpp)
 target_link_libraries(nexoria_world_compiler PRIVATE nexoria_engine)
 
 if(NEXORIA_BUILD_CLIENT)
+  add_library(nexoria_client_scene STATIC
+    src/client_scene.cpp
+  )
+  target_include_directories(nexoria_client_scene PUBLIC include)
+  target_link_libraries(nexoria_client_scene PUBLIC nexoria_engine)
   add_executable(nexoria_client apps/client/main.cpp)
-  target_link_libraries(nexoria_client PRIVATE nexoria_engine)
+  target_link_libraries(nexoria_client PRIVATE nexoria_client_scene)
+  add_test(NAME client_smoke COMMAND nexoria_client)
 endif()
 
 enable_testing()

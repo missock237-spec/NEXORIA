@@ -14,9 +14,10 @@ Le serveur MMO ne doit pas charger de renderer, de textures ou de SDK graphique.
 - serveur headless ;
 - world compiler ;
 - client console de smoke test ;
+- scène client logique avec caméra et chunks visibles ;
 - image Docker de serveur ;
 - CI Linux GitHub Actions.
 
 ## Ce qui reste à construire
 
-Le renderer 3D réaliste n’est pas encore implémenté. Les prochaines briques sont : backend fenêtre/input, renderer OpenGL/Vulkan, caméra troisième personne, terrain streaming basé sur les RAW16 existants, collisions, animation, audio, interface et export Android. Il faut les ajouter progressivement afin de garder une compilation simple et un serveur léger.
+Le renderer 3D réaliste n’est pas encore implémenté. La scène client préparatoire calcule déjà la caméra et les chunks visibles, mais ne dessine pas encore de pixels. Les prochaines briques sont : backend fenêtre/input, renderer OpenGL/Vulkan, terrain streaming basé sur les RAW16 existants, collisions, animation, audio, interface et export Android. Il faut les ajouter progressivement afin de garder une compilation simple et un serveur léger.

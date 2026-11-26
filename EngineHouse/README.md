@@ -9,7 +9,8 @@ Construire progressivement un jeu d’aventure réaliste, évolutif et compilabl
 - `nexoria_engine` : boucle fixe, état monde, joueurs et coordonnées de chunks ;
 - `nexoria_server` : exécution headless pour VPS avec faible consommation mémoire ;
 - `nexoria_world_compiler` : validation/compilation des données procédurales ;
-- `nexoria_client` : cible de vérification du cœur avant l’ajout du renderer 3D.
+- `nexoria_client_scene` : scène client indépendante avec caméra logique et chunks visibles ;
+- `nexoria_client` : cible de vérification du client avant l’ajout du renderer 3D.
 
 ## Compilation locale
 
@@ -21,3 +22,14 @@ ctest --test-dir build/engine --output-on-failure
 ```
 
 Le renderer 3D, l’audio, les contrôles graphiques, les collisions avancées et le réseau sont volontairement des modules suivants. Le serveur headless ne dépend d’aucun SDK graphique et reste donc adapté à un petit VPS.
+
+## Scène client préparatoire
+
+Avec `-DNEXORIA_BUILD_CLIENT=ON`, le client construit une scène logique autour du premier joueur :
+
+- caméra troisième personne avec position et cible ;
+- rayon de chunks actifs configurable ;
+- niveaux de détail 0/1/2 selon la distance ;
+- validation automatique par le test CTest `client_smoke`.
+
+Cette couche ne dessine pas encore de pixels. Elle constitue l’interface entre la simulation et le futur backend OpenGL/Vulkan ou Android.
