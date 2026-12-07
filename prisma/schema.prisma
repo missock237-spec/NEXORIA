@@ -285,6 +285,26 @@ model ProvinceState {
   updatedAt       DateTime @updatedAt
 }
 
+// ── REGISTRE D'UNICITÉ DE L'OS INTELLIGENT ─────────────────────────
+// Chaque compétence générée par l'OS pour un joueur est enregistrée ici
+// avec une identité GLOBALEMENT unique (clé primaire sk_<hash>) et un
+// propriétaire exclusif. Garantie structurelle : deux joueurs ne peuvent
+// jamais recevoir la même compétence (vérifié à l'attribution + audit).
+model OsSkill {
+  id          String   @id // sk_<hash12> — identité mondiale unique
+  name        String
+  description String
+  category    String   // combat | magie | métier | commune | instinct
+  rank        String   // classification F | E | D | C | B | A | S
+  power       Int      @default(0) // score de puissance (0-100) → rang
+  kind        String   // player (attribuée) | catalog (au stock de l'OS)
+  owner       String?  // characterId exclusif — null = compétence au catalogue
+  level       Int      @default(1) // 1 à l'émission — l'OS ou les points font évoluer
+  createdAt   DateTime @default(now())
+  @@index([owner])
+  @@index([kind])
+}
+
 // ── ÉTAT PERSISTANT DES MONSTRES (kills + évolution survivent aux redémarrages
 // pour les monstres à id stable : points d'apparition fixes et mini-boss) ──
 model MonsterState {

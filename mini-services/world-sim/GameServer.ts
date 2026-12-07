@@ -9,6 +9,7 @@ import {
 } from '../../src/lib/game/province/world-data'
 import { computeStats, xpForNextLevel } from '../../src/lib/game/stats'
 import { createPlayerOs } from '../../src/lib/game/entity-os'
+import { generateUniqueSkillSet, inventSkill } from '../../src/lib/game/os-intelligence'
 import type { EntityOs } from '../../src/lib/game/entity-os'
 import type {
   AdminIntent, AttackIntent, ChatIntent, DepositIntent, InteractIntent,
@@ -53,6 +54,11 @@ export class GameServer {
   events: WorldEventEnt[] = []
   players = new Map<string, PlayerEnt>()
   monsters = new Map<string, MonsterEnt>()
+
+  /** Registre d'unicité de l'OS intelligent (identités + noms réservés) */
+  intelIds = new Set<string>()
+  intelNames = new Set<string>()
+  osDirectorTimer: ReturnType<typeof setInterval> | null = null
 
   npc!: NpcService
   combat!: CombatService
@@ -122,18 +128,97 @@ export class GameServer {
     await this.monster.loadPersistentStates()
     await this.npc.scheduleFromPersistence()
 
+    // OS INTELLIGENT : chargement du registre d'unicité (identités + noms réservés)
+    const reg = await prisma.osSkill.findMany({ select: { id: true, name: true, kind: true, owner: true } })
+    for (const r of reg) {
+      this.intelIds.add(r.id)
+      this.intelNames.add(r.name)
+    }
+    const issued = reg.filter((r) => r.kind === 'player').length
+    const catalog = reg.filter((r) => r.kind === 'catalog').length
+    console.log(`[os-directeur] registre d'unicité chargé : ${reg.length} compétences (${issued} attribuées à des joueurs, ${catalog} au stock)`)
+
     console.log(`[sim] Monde chargé : ${this.npcs.size} PNJ, ${this.buildings.size} bâtiments, ${this.monsters.size} monstres, jour ${this.world.dayCount}`)
+  }
+
+  /** Invention en continu : l'OS-directeur enrichit le stock de compétences. */
+  startOsDirector() {
+    this.osDirectorTimer = setInterval(() => {
+      const n = 1 + (Math.random() < 0.4 ? 1 : 0)
+      void this.osInvent(n).then((created) => {
+        if (created.length > 0) {
+          const stock = [...this.intelIds].length
+          console.log(`[os-directeur] ${created.length} nouvelle(s) compétence(s) inventée(s) : ${created.map((c) => `« ${c.name} » [${c.rank}]`).join(', ')} — stock total : ${stock}`)
+        }
+      }).catch(() => {})
+    }, 75_000)
+  }
+
+  /** L'OS invente n compétences et les dépose au stock (catalogue du monde). */
+  async osInvent(n: number): Promise<{ id: string; name: string; rank: string; category: string }[]> {
+    const created: { id: string; name: string; rank: string; category: string }[] = []
+    for (let i = 0; i < Math.min(n, 20); i++) {
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        const spec = inventSkill(`catalog:${Date.now()}:${i}:${attempt}:${Math.random()}`)
+        if (this.intelIds.has(spec.id) || this.intelNames.has(spec.name)) continue
+        await prisma.osSkill.create({
+          data: { id: spec.id, name: spec.name, description: spec.description, category: spec.category, rank: spec.rank, power: spec.power, kind: 'catalog', owner: null, level: 1 },
+        })
+        this.intelIds.add(spec.id)
+        this.intelNames.add(spec.name)
+        created.push({ id: spec.id, name: spec.name, rank: spec.rank, category: spec.category })
+        break
+      }
+    }
+    return created
+  }
+
+  /** L'OS offre une compétence unique de son stock à un joueur (propriété exclusive). */
+  async osGift(p: PlayerEnt): Promise<{ name: string; rank: string; category: string; id: string } | null> {
+    const stock = await prisma.osSkill.findMany({ where: { kind: 'catalog' }, take: 50 })
+    if (stock.length === 0) await this.osInvent(1)
+    const stock2 = await prisma.osSkill.findMany({ where: { kind: 'catalog' }, take: 50 })
+    if (stock2.length === 0 || !p.os) return null
+    const chosen = stock2[Math.floor(Math.random() * stock2.length)]
+    // Transfert de propriété EXCLUSIF : la compétence quitte le stock pour toujours
+    await prisma.osSkill.update({ where: { id: chosen.id }, data: { kind: 'player', owner: p.characterId } })
+    this.intelIds.add(chosen.id)
+    this.intelNames.add(chosen.name)
+    p.os.skills.push({ id: chosen.id, name: chosen.name, description: chosen.description, category: chosen.category, level: 1, rank: chosen.rank, power: chosen.power })
+    p.os.uniqueSkills = true
+    p.skillLevels[chosen.id] = 1
+    p.dirty = true
+    await prisma.character.update({ where: { id: p.characterId }, data: { skillsJson: JSON.stringify(p.os) } })
+    this.sendToPlayer(p, 'toast', { msg: `L'OS intelligent vous offre une compétence unique : ${chosen.name} [rang ${chosen.rank}] — personne d'autre ne la possède.`, kind: 'level' })
+    return { id: chosen.id, name: chosen.name, rank: chosen.rank, category: chosen.category }
+  }
+
+  /** L'OS fait directement évoluer la compétence la plus faible d'un joueur. */
+  async osEvolve(p: PlayerEnt): Promise<{ skill: string; level: number } | null> {
+    if (!p.os) return null
+    const trainable = p.os.skills.filter((sk) => (p.skillLevels[sk.id] ?? sk.level) < 5)
+    if (trainable.length === 0) return null
+    trainable.sort((a, b) => (p.skillLevels[a.id] ?? a.level) - (p.skillLevels[b.id] ?? b.level))
+    const target = trainable[0]
+    const cur = p.skillLevels[target.id] ?? target.level
+    p.skillLevels[target.id] = cur + 1
+    p.dirty = true
+    this.sendToPlayer(p, 'toast', { msg: `L'OS intelligent fait évoluer votre compétence : ${target.name} passe au niveau ${cur + 1}.`, kind: 'level' })
+    return { skill: target.name, level: cur + 1 }
   }
 
   start() {
     this.lastTickAt = Date.now()
     this.timer = setInterval(() => this.tick(), TICK_MS)
-    console.log('[sim] Boucle de simulation démarrée (15 Hz)')
+    this.startOsDirector()
+    console.log('[sim] Boucle de simulation démarrée (15 Hz) — OS-directeur actif (invention continue)')
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer)
+    if (this.osDirectorTimer) clearInterval(this.osDirectorTimer)
     this.timer = null
+    this.osDirectorTimer = null
   }
 
   /** Sauvegarde complète (arrêt gracieux) — aucune perte d'état critique. */
@@ -575,6 +660,65 @@ export class GameServer {
         }
         break
       }
+      case 'os_invent': {
+        // CONTRÔLE TOTAL : l'OS invente des compétences à la demande
+        const n = Math.max(1, Math.min(20, Number(args.n ?? 1)))
+        void (async () => {
+          const created = await this.osInvent(n)
+          socket.emit('admin_result', { action: 'os_invent', data: {
+            created, catalog: created.length,
+            stockTotal: this.intelIds.size,
+          } })
+        })()
+        break
+      }
+      case 'os_skills': {
+        // Audit d'unicité : aucun nom ne peut être possédé par deux joueurs
+        void (async () => {
+          const rows = await prisma.osSkill.findMany({ select: { id: true, name: true, kind: true, owner: true, rank: true, level: true } })
+          const byName = new Map<string, Set<string>>()
+          for (const r of rows) {
+            if (r.kind !== 'player' || !r.owner) continue
+            if (!byName.has(r.name)) byName.set(r.name, new Set())
+            byName.get(r.name)!.add(r.owner)
+          }
+          const duplicates = [...byName.values()].filter((o) => o.size > 1).length
+          socket.emit('admin_result', { action: 'os_skills', data: {
+            total: rows.length,
+            catalog: rows.filter((r) => r.kind === 'catalog').length,
+            issued: rows.filter((r) => r.kind === 'player').length,
+            owners: new Set(rows.filter((r) => r.owner).map((r) => r.owner!)).size,
+            duplicateNames: duplicates,
+            uniqueGuarantee: duplicates === 0,
+            sample: rows.filter((r) => r.kind === 'player').slice(0, 6).map((r) => `${r.name} [${r.rank}]`),
+          } })
+        })()
+        break
+      }
+      case 'os_gift': {
+        void (async () => {
+          const p = this.players.get(socket.data.characterId)
+          if (!p) {
+            socket.emit('admin_result', { action: 'os_gift', data: { error: 'aucun héros connecté' } })
+            return
+          }
+          const gift = await this.osGift(p)
+          socket.emit('admin_result', { action: 'os_gift', data: { gift } })
+        })()
+        break
+      }
+      case 'os_evolve': {
+        void (async () => {
+          const p = this.players.get(socket.data.characterId)
+          if (!p) {
+            socket.emit('admin_result', { action: 'os_evolve', data: { error: 'aucun héros connecté' } })
+            return
+          }
+          const res = await this.osEvolve(p)
+          socket.emit('admin_result', { action: 'os_evolve', data: { evolved: res } })
+        })()
+        break
+      }
       case 'os_dump': {
         // Inspection du système d'exploitation évolutif
         const monsters = [...this.monsters.values()]
@@ -603,6 +747,7 @@ export class GameServer {
             bornLevelOne: playersAll.filter((x) => x.os?.level === 1).length,
             skillsLevelOne: playersAll.every((x) => (x.os?.skills ?? []).every((sk) => (x.skillLevels[sk.id] ?? sk.level) === 1 || sk.level === 1)),
           },
+          intelligence: { registrySize: this.intelIds.size, version: 'os-intelligence' },
         } })
         break
       }

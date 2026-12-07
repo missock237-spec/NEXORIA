@@ -27,6 +27,8 @@ export interface OsSkill {
   description: string
   category: string // combat | magie | métier | commune | instinct
   level: number // 1 à la naissance — l'OS peut ensuite l'élever (évolution)
+  rank?: string // classification de l'OS intelligent (F→S)
+  power?: number // score de puissance 0-99 (base du rang)
 }
 
 export interface OsEquipmentItem {
@@ -54,6 +56,7 @@ export interface EntityOs {
   }
   skills: OsSkill[] // compétences de base — TOUTES au niveau 1
   equipment: OsEquipmentItem[] // équipement de base
+  uniqueSkills?: boolean // vrai si les compétences sont uniques au monde (OS intelligent)
 }
 
 function slug(text: string): string {

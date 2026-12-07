@@ -29,7 +29,7 @@ export interface NetChat { from: string; text: string; at: number }
 export interface NetToast { msg: string; kind: string; at: number }
 export interface NetEvent { id: string; type: string; title: string; description: string; zone: string; status: string; startedAt: number; endedAt: number | null; consequences: string[]; participants: string[] }
 export interface NetEffect { id: string; n: string; icon: string; kind: 'buff' | 'debuff'; sec: number }
-export interface NetOsSkill { id: string; name: string; description: string; category: string; level: number }
+export interface NetOsSkill { id: string; name: string; description: string; category: string; level: number; rank?: string; power?: number }
 export interface NetOs {
   engine: string
   version: number
@@ -37,6 +37,7 @@ export interface NetOs {
   archetype: string
   label: string
   level: number
+  uniqueSkills?: boolean
   attributes: Record<string, number>
   derived: { maxHp: number; maxMp: number; attaque: number; defense: number; vitesse: number }
   skills: NetOsSkill[]

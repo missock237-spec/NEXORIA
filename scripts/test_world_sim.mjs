@@ -5,6 +5,7 @@
 // Toutes les émissions sont enregistrées dès la connexion (aucune course critique).
 
 import { io } from 'socket.io-client'
+import { assertPairwiseDisjoint } from '../src/lib/game/os-intelligence'
 import { defaultAppearance } from '../src/lib/game/stats.ts'
 
 const NEXT = 'http://localhost:3000'
@@ -58,6 +59,17 @@ async function createCharacter(cookie, name) {
   })
   const data = await r.json().catch(() => ({}))
   return { id: data.character?.id ?? data.characterId ?? data.id ?? null, data, status: r.status }
+}
+
+async function createCharacterClass(cookie, name, cls) {
+  const appearance = defaultAppearance('humain')
+  const r = await fetch(NEXT + '/api/characters/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ name, race: 'humain', class: cls, appearance }),
+  })
+  const data = await r.json().catch(() => ({}))
+  return { id: data.character?.id ?? null, os: data.character?.os ?? null, status: r.status }
 }
 
 function connectSim(cookie, characterId) {
@@ -540,6 +552,41 @@ async function main() {
   const sp = await admin(re5, 'spawn_wild')
   ok(!!sp?.data?.id, `OS : monstre sauvage né à l'instant (${sp?.data?.name})`)
   re5.socket.disconnect()
+
+  // ── T17 : OS INTELLIGENT — compétences illimitées, classées, évolutives, UNIQUES ──
+  console.log('\n— T17 OS intelligent (invention, classification, évolution, unicité) —')
+  const hero2 = await createCharacterClass(cookie, `Ombre${stamp % 10000}`, 'ninja')
+  const hero3 = await createCharacterClass(cookie, `Lumière${stamp % 10000}`, 'mage')
+  ok(hero2.id && hero3.id, 'T17 : deux nouveaux héros créés (ninja + mage)')
+  const mainSkills = repSnapOs?.self?.os?.skills ?? []
+  const set2 = hero2.os?.skills ?? []
+  const set3 = hero3.os?.skills ?? []
+  ok(mainSkills.length === 5 && set2.length === 5 && set3.length === 5,
+    `T17 : chaque héros porte 5 compétences uniques (${mainSkills.length}/${set2.length}/${set3.length})`)
+  ok(assertPairwiseDisjoint([mainSkills, set2, set3]),
+    `T17 : UNICITÉ TOTALE — aucun identifiant ni nom partagé entre les 3 joueurs`)
+  ok([...mainSkills, ...set2, ...set3].every((sk) => sk.level === 1),
+    'T17 : toutes les compétences uniques naissent au niveau 1')
+  const validRanks = ['F', 'E', 'D', 'C', 'B', 'A', 'S']
+  ok([...mainSkills, ...set2, ...set3].every((sk) => validRanks.includes(sk.rank ?? '')),
+    `T17 : chaque compétence est classée par un rang F→S (${[...mainSkills].slice(3).map((sk) => sk.rank).join(', ')}… pour le héros principal)`)
+  const re6 = await connectSim(cookie, charId)
+  const skillsBefore = await admin(re6, 'os_skills')
+  ok(skillsBefore?.data?.uniqueGuarantee === true && skillsBefore?.data?.duplicateNames === 0,
+    `T17 : audit du registre — ${skillsBefore?.data?.issued} compétences attribuées à ${skillsBefore?.data?.owners} joueurs, 0 doublon`)
+  const invent = await admin(re6, 'os_invent', { n: 5 })
+  ok((invent?.data?.created ?? []).length === 5 && (invent?.data?.created ?? []).every((c) => validRanks.includes(c.rank)),
+    `T17 : l'OS invente 5 nouvelles compétences classées (${invent?.data?.created?.map((c) => c.name).slice(0, 2).join(', ')}…)`)
+  const catalogBefore = invent?.data?.stockTotal ?? 0
+  const gift = await admin(re6, 'os_gift')
+  ok(!!gift?.data?.gift, `T17 : l'OS offre une compétence unique de son stock (${gift?.data?.gift?.name ?? '—'} [${gift?.data?.gift?.rank ?? '—'}])`)
+  const snapGift = await waitEvent(re6, 'snapshot', (d) => (d.self?.os?.skills ?? []).length === 6, 6000)
+  ok(!!snapGift, 'T17 : le héros porte désormais 6 compétences — la 6e est sienne et nulle part ailleurs')
+  const evolve = await admin(re6, 'os_evolve')
+  ok(!!evolve?.data?.evolved, `T17 : l'OS fait lui-même évoluer une compétence (${evolve?.data?.evolved?.skill ?? '—'} → niveau ${evolve?.data?.evolved?.level ?? '—'})`)
+  const snapEvolved = await waitEvent(re6, 'snapshot', (d) => Object.values(d.self?.skillLevels ?? {}).some((v) => v >= 2), 6000)
+  ok(!!snapEvolved, 'T17 : l\'évolution pilotée par l\'OS est visible dans la fiche')
+  re6.socket.disconnect()
 
   // ── BILAN ──
   console.log('\n═══════════════════════════════════════════════')

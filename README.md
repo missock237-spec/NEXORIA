@@ -56,9 +56,20 @@ le monde à neuf : `bun scripts/reset_dev_world.ts`.
 
 Tests :
 ```bash
-bun scripts/test_world_sim.mjs       # monde persistant — 83 assertions
+bun scripts/test_world_sim.mjs       # monde persistant — 94 assertions
 python3 scripts/test_arenas_api.py   # arènes & anti-triche — 40 assertions (jeu web lancé)
 ```
+
+## OS INTELLIGENT — invention illimitée, classification, évolution, unicité totale
+
+**`src/lib/game/os-intelligence.ts`** : le système d'exploitation devient intelligent et prend le contrôle total des compétences du jeu.
+
+- **Invention en illimité** : génération combinatoire déterministe (16 essences × 14 formes × 12 qualificatifs, biaisée par la saveur de classe) — un espace de plus de 5 000 compétences de base, extensible à volonté par les pools. L'**OS-directeur** tourne en continu (toutes les 75 s) et enrichit le stock du monde de nouvelles compétences inventées (`[os-directeur] … inventée(s)`).
+- **Classification automatique** : chaque compétence reçoit une catégorie (combat / magie / commune) et un **rang F→S** calculé d'un score de puissance 0-99.
+- **Évolution** : rang effectif rehaussé par la maîtrise (`effectiveRank`), montée par points (n1→n5) et **évolution directe pilotée par l'OS** (`os_evolve` — l'OS fait lui-même progresser la compétence la plus faible d'un héros).
+- **Unicité TOTALE entre joueurs** : chaque héros reçoit 5 compétences inventées POUR LUI (2 de survie + 3 de saveur de classe) — le registre persistant `OsSkill` (table Prisma, identité mondiale `sk_<hash>` en clé primaire + propriétaire exclusif) garantit qu'**aucun identifiant ni nom ne peut être partagé par deux joueurs**. Vérifié à l'attribution (re-tirage automatique des collisions) et audité en continu (`os_skills` : `duplicateNames: 0`, `uniqueGuarantee: true`). Le registre survit aux redémarrages.
+- **Contrôle total (commandes GM)** : `os_invent {n}` (inventer des compétences classées), `os_skills` (audit d'unicité + statistiques), `os_gift` (l'OS offre une compétence unique de son stock au héros — propriété exclusive, à vie), `os_evolve` (évolution directe par l'OS), `os_dump` étendu (registre + couverture).
+- **Fiche OS en jeu** (touche **F**) : section « COMPÉTENCES UNIQUES — inventées par l'OS pour vous », badges de rang colorés (F gris → S rouge), note « Aucun autre joueur au monde ne possède ces compétences ».
 
 ## Système d'exploitation évolutif du monde (Entity OS) — moteur central
 

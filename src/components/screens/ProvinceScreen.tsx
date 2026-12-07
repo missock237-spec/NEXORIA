@@ -14,6 +14,11 @@ import { PROVINCE_SIZE, DUNGEON, VILLAGE, CITY, QUEST_RANKS } from '@/lib/game/p
 import { ProvinceWorld, type NearTarget } from '@/components/three/province/ProvinceWorld'
 import { WebGLErrorBoundary } from '@/components/three/WebGLErrorBoundary'
 
+const OS_RANK_COLORS: Record<string, string> = {
+  F: '#9aa2ad', E: '#8ce8e0', D: '#7ad87a', C: '#7ab8e8',
+  B: '#c8a0e8', A: '#ffb84d', S: '#ff5c5c',
+}
+
 export function ProvinceScreen() {
   const { quality, setQuality, provinceCharacterId, setPhase, isMobile } = useCreatorStore()
   const [near, setNear] = useState<NearTarget | null>(null)
@@ -285,7 +290,10 @@ export function ProvinceScreen() {
                   return (
                     <div key={sk.id} className="mt-1 flex items-center gap-2 rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-2 py-1">
                       <span className="min-w-[26px] rounded-sm bg-[#2a2038] px-1 text-center text-[10px] font-black text-[#ffe8a0]">n{lvl}</span>
-                      <span className="flex-1 text-[11px] text-[#e8d8b0]">{sk.name}</span>
+                      <span className="flex-1 text-[11px] text-[#e8d8b0]">
+                        {sk.name}
+                        {sk.rank && <span className="ml-1 rounded-sm px-1 text-[9px] font-black text-black" style={{ background: OS_RANK_COLORS[sk.rank] ?? '#8a80a0' }}>{sk.rank}</span>}
+                      </span>
                       <button
                         onClick={() => provinceNet.sendUpgrade('skill', sk.id)}
                         disabled={(self?.skillPoints ?? 0) <= 0 || lvl >= 5}
@@ -333,14 +341,23 @@ export function ProvinceScreen() {
                 </div>
               ))}
             </div>
-            <div className="mt-3 text-[10px] font-black uppercase tracking-widest text-[#8a80a0]">Compétences de base — toutes au niveau 1 à la naissance</div>
+            <div className="mt-3 text-[10px] font-black uppercase tracking-widest text-[#8a80a0]">
+              {provinceNet.os.uniqueSkills ? 'Compétences uniques — inventées par l’OS pour vous' : 'Compétences de base — toutes au niveau 1 à la naissance'}
+            </div>
+            {provinceNet.os.uniqueSkills && (
+              <p className="mt-0.5 text-[10px] leading-snug text-[#8ce8e0]">Aucun autre joueur au monde ne possède ces compétences. L’OS les a classées par rang (F→S) et les fait évoluer.</p>
+            )}
             {provinceNet.os.skills.map((sk) => {
               const lvl = provinceNet.skillLevels[sk.id] ?? sk.level
               return (
                 <div key={sk.id} className="mt-1 flex items-start gap-2 rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-2 py-1.5">
                   <span className="min-w-[26px] rounded-sm bg-[#2a2038] px-1 text-center text-[11px] font-black text-[#ffe8a0]">n{lvl}</span>
                   <div className="flex-1">
-                    <div className="text-[11px] font-bold text-[#e8d8b0]">{sk.name} <span className="text-[9px] font-normal text-[#8a80a0]">· {sk.category}</span></div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#e8d8b0]">
+                      {sk.name}
+                      {sk.rank && <span className="rounded-sm px-1 text-[9px] font-black text-black" style={{ background: OS_RANK_COLORS[sk.rank] ?? '#8a80a0' }}>{sk.rank}</span>}
+                      <span className="text-[9px] font-normal text-[#8a80a0]">· {sk.category}</span>
+                    </div>
                     <div className="text-[10px] leading-snug text-[#c8c0d8]">{sk.description}</div>
                   </div>
                   <button

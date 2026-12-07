@@ -12,6 +12,7 @@ import { getClass, EQUIPMENT_CATALOG } from '@/lib/game/classes'
 import { validateAppearance } from '@/lib/game/appearance-validation'
 import { computeStats } from '@/lib/game/stats'
 import { createPlayerOs } from '@/lib/game/entity-os'
+import { generateUniqueSkillSet } from '@/lib/game/os-intelligence'
 import { pickVillage, pickSpawnPoint, type VillageLoad } from '@/lib/game/assignment'
 import { MAX_CHARACTERS_PER_ACCOUNT } from '@/lib/game/config'
 import { VILLAGES } from '@/lib/game/villages'
@@ -110,7 +111,13 @@ export async function POST(req: NextRequest) {
     const village = pickVillage(race.id, characterSeed, villageLoads)
     const spawn = pickSpawnPoint(village, characterSeed)
 
-    // ── 11. Sauvegarde du personnage (unicité du nom garantie par la BD) ──
+    // ── 10bis. OS INTELLIGENT — ensemble de compétences UNIQUE au monde ───
+    // Chaque héros reçoit des compétences que PERSONNE d'autre ne possède :
+    // le générateur combinatoire invente, classe (rang F→S) et réserve
+    // chaque identité/nom dans le registre global avant l'attribution.
+    const takenRows = await db.osSkill.findMany({ select: { id: true, name: true } })
+    const takenIds = new Set(takenRows.map((r) => r.id))
+    const takenNames = new Set(takenRows.map((r) => r.name))
     let character
     try {
       character = await db.character.create({
@@ -122,7 +129,7 @@ export async function POST(req: NextRequest) {
           appearanceJson: JSON.stringify(appearance),
           equipmentJson: JSON.stringify(expectedEquipment),
           statsJson: JSON.stringify(stats),
-          skillsJson: JSON.stringify(heroOs), // fiche OS complète (compétences toutes au niveau 1)
+          skillsJson: JSON.stringify(heroOs), // fiche OS (compétences remplacées ci-dessous par le set unique)
           startingVillage: village.id,
           spawnPoint: spawn.id,
           positionJson: JSON.stringify({ x: spawn.x, z: spawn.z }),
@@ -142,6 +149,38 @@ export async function POST(req: NextRequest) {
         )
       }
       throw e
+    }
+
+    // ── 11bis. Réservation des compétences uniques (registre global) ──────
+    // Graine liée à l'identité définitive du héros → identités mondiales uniques.
+    let intel: ReturnType<typeof generateUniqueSkillSet> | null = null
+    for (let attempt = 0; attempt < 3 && !intel; attempt++) {
+      try {
+        intel = generateUniqueSkillSet({
+          characterId: character.id, archetype: cls.id, count: 5,
+          salt: Date.now() + attempt, takenIds, takenNames, communeCount: 2,
+        })
+      } catch {
+        intel = null
+      }
+    }
+    if (intel) {
+      await db.osSkill.createMany({
+        data: intel.map((sk) => ({
+          id: sk.id, name: sk.name, description: sk.description,
+          category: sk.category, rank: sk.rank, power: sk.power,
+          kind: 'player', owner: character.id, level: 1,
+        })),
+      })
+      heroOs.skills = intel.map((sk) => ({
+        id: sk.id, name: sk.name, description: sk.description,
+        category: sk.category, level: 1, rank: sk.rank, power: sk.power,
+      }))
+      heroOs.uniqueSkills = true
+      await db.character.update({
+        where: { id: character.id },
+        data: { skillsJson: JSON.stringify(heroOs) },
+      })
     }
 
     // ── 12. Réponse au client ─────────────────────────────────────────────
