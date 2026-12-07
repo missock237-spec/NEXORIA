@@ -505,7 +505,41 @@ async function main() {
   ok(arrived?.profession === victimProf, `le métier du défunt est repris (${victimProf})`)
   const repSnap = await waitEvent(re4, 'snapshot', (d) => (d.npcs ?? []).some((n) => n.id === arrived?.id), 5000)
   ok(!!repSnap, 'le remplaçant est vivant et visible dans la province')
+
+  // ── T16 : Système d'exploitation évolutif — fiches de naissance niveau 1 partout ──
+  console.log('\n— T16 OS évolutif des entités (monstres, PNJ, joueurs) —')
   re4.socket.disconnect()
+  await sleep(800)
+  const re5 = await connectSim(cookie, charId)
+  ok(!!re5.welcome, 'reconnexion (système d\'exploitation évolutif)')
+  const osDump = await admin(re5, 'os_dump')
+  ok(!!osDump?.data?.monsters, 'OS : inventaire des fiches disponible')
+  ok(osDump?.data?.monsters?.withOs === osDump?.data?.monsters?.total && osDump?.data?.monsters?.total > 0,
+    `OS : ${osDump?.data?.monsters?.withOs}/${osDump?.data?.monsters?.total} monstres portent leur fiche`)
+  ok(osDump?.data?.monsters?.bornLevelOne === osDump?.data?.monsters?.total, 'OS : tous les monstres sont nés niveau 1')
+  ok(osDump?.data?.monsters?.skillsLevelOne === true, `OS : compétences instinctives toutes au niveau 1 (${JSON.stringify(osDump?.data?.monsters?.sample?.skills ?? [])})`)
+  ok(osDump?.data?.npcs?.withOs === osDump?.data?.npcs?.total && osDump?.data?.npcs?.total >= 16, `OS : ${osDump?.data?.npcs?.withOs}/${osDump?.data?.npcs?.total} PNJ portent leur fiche`)
+  ok(osDump?.data?.npcs?.skillsLevelOne === true, 'OS : compétences de métier des PNJ toutes au niveau 1')
+  ok(osDump?.data?.players?.withOs >= 1, 'OS : le héros porte sa fiche')
+  // Le remplaçant né au T15 : sa fiche OS existe avec compétences de métier au niveau 1
+  const repSnapOs = await waitEvent(re5, 'snapshot', () => true, 3000)
+  ok(repSnapOs?.self?.os?.engine === 'entity-os' && repSnapOs?.self?.os?.level === 1,
+    `OS du héros : engine=entity-os, né niveau ${repSnapOs?.self?.os?.level}`)
+  ok((repSnapOs?.self?.os?.skills ?? []).length >= 5 && (repSnapOs?.self?.os?.skills ?? []).every((sk) => sk.level === 1),
+    `OS du héros : ${repSnapOs?.self?.os?.skills?.length ?? 0} compétences de base toutes au niveau 1 (${repSnapOs?.self?.os?.skills?.map((sk) => sk.name).join(', ')})`)
+  ok((repSnapOs?.self?.os?.equipment ?? []).length >= 5, `OS du héros : équipement de base fourni (${repSnapOs?.self?.os?.equipment?.length ?? 0} pièces)`)
+  // ÉVOLUTION OS : monter une compétence de base via un point de compétence
+  const ptsBefore = repSnapOs?.self?.skillPoints ?? 0
+  if (ptsBefore <= 0) await admin(re5, 'add_xp', { xp: 6000 })
+  const skSnap = await waitEvent(re5, 'snapshot', (d) => (d.self?.skillPoints ?? 0) > 0, 6000)
+  const firstSkill = skSnap?.self?.os?.skills?.[0]
+  re5.socket.emit('upgrade', { stat: 'skill', skillId: firstSkill.id })
+  const evolved = await waitEvent(re5, 'snapshot', (d) => (d.self?.skillLevels ?? {})[firstSkill.id] === 2, 6000)
+  ok(!!evolved, `OS : la compétence « ${firstSkill.name} » évolue du niveau 1 au niveau ${evolved?.self?.skillLevels?.[firstSkill.id]}`)
+  // Naissance OS à chaud : un monstre sauvage généré à l'instant porte sa fiche
+  const sp = await admin(re5, 'spawn_wild')
+  ok(!!sp?.data?.id, `OS : monstre sauvage né à l'instant (${sp?.data?.name})`)
+  re5.socket.disconnect()
 
   // ── BILAN ──
   console.log('\n═══════════════════════════════════════════════')

@@ -3,6 +3,7 @@
 // conséquences DURABLES : bâtiments détruits, PNJ morts, prospérité en chute.
 
 import { INVASION, MONSTER, VILLAGE } from '../../../src/lib/game/province/world-data'
+import { createMonsterOs } from '../../../src/lib/game/entity-os'
 import { prisma } from '../persistence'
 import type { BuildingEnt, MonsterEnt, NpcEnt, WorldEventEnt } from '../protocol'
 import type { GameServer } from '../GameServer'
@@ -83,19 +84,25 @@ export class EventService {
         status: 'ACTIVE', consequencesJson: '[]', participantsJson: '[]',
       },
     })
-    // Vague de raiders
+    // Vague de raiders — chaque raider naît par l'OS ÉVOLUTIF (niveau 1,
+    // attributs de départ et compétences instinctives au niveau 1)
     for (let i = 0; i < INVASION.waveSize; i++) {
       const id = `mon_raider_${now}_${i}`
       const jitter = () => (Math.random() - 0.5) * 10
+      const os = createMonsterOs(
+        MONSTER.typeId,
+        'Rôdeur des Brousses',
+        { maxHp: MONSTER.hp + 15, maxMp: 0, attaque: MONSTER.damage + 3, defense: 2, vitesse: INVASION.marchSpeed },
+      )
       const m: MonsterEnt = {
         id, spawnId: null, typeId: MONSTER.typeId, name: 'Rôdeur des Brousses',
-        level: MONSTER.level + 1, hp: MONSTER.hp + 15, maxHp: MONSTER.hp + 15,
-        damage: MONSTER.damage + 3, speed: INVASION.marchSpeed,
+        level: os.level, hp: os.derived.maxHp, maxHp: os.derived.maxHp,
+        damage: os.derived.attaque, speed: os.derived.vitesse,
         x: INVASION.spawnPoint.x + jitter(), z: INVASION.spawnPoint.z + jitter(),
         homeX: INVASION.spawnPoint.x, homeZ: INVASION.spawnPoint.z,
         state: 'march', targetKind: null, targetId: null, lastAttackAt: 0,
         dead: false, respawnAt: 0, raider: true, eventId: ev.id,
-        kills: 0, evoStage: 0, affinity: 'saignement', dirty: false,
+        kills: 0, evoStage: 0, affinity: 'saignement', os, dirty: false,
       }
       this.gs.monsters.set(id, m)
     }

@@ -5,6 +5,7 @@
 import type {
   BuildingDef, NpcDef,
 } from '../../../src/lib/game/province/world-data'
+import type { EntityOs } from '../../../src/lib/game/entity-os'
 
 // ── ENTITÉS RUNTIME ──
 
@@ -32,6 +33,10 @@ export interface PlayerEnt {
   discoveries: string[]
   /** Points de compétence à dépenser (gagnés à chaque niveau) */
   skillPoints: number
+  /** Fiche du système d'exploitation évolutif (naissance : niveau 1 partout) */
+  os: EntityOs | null
+  /** Niveaux des compétences de base (OS : toutes à 1 à la naissance) */
+  skillLevels: Record<string, number>
   /** Bonus permanents achetés avec les points de compétence (PV/MP/ATK/DEF) */
   bonus: { pv: number; mp: number; atk: number; def: number }
   /** Effets actifs (buffs/débuffs) — runtime uniquement, expirent d'eux-mêmes */
@@ -125,6 +130,8 @@ export interface NpcEnt {
   faction: string
   lifeState: 'ALIVE' | 'INJURED' | 'DEAD'
   memory: string[]
+  /** Fiche OS générée par le moteur évolutif à la naissance du PNJ */
+  os: EntityOs | null
   isGuard: boolean
   state: NpcAiState
   timer: number
@@ -166,6 +173,8 @@ export interface MonsterEnt {
   evoStage: number
   /** Effet infligé à ses victimes (poison, saignement…) — null si aucun */
   affinity: string | null
+  /** Fiche OS générée par le moteur évolutif (attributs + compétences n1) */
+  os: EntityOs | null
   dirty: boolean
 }
 
@@ -234,7 +243,7 @@ export interface InteractIntent { kind: 'npc' | 'chest' | 'switch' | 'door_lore'
 export interface DepositIntent { buildingId: string; material: 'bois' | 'pierre' | 'fer'; amount: number }
 export interface WorkIntent { buildingId: string }
 export interface ChatIntent { text: string }
-export interface UpgradeIntent { stat: 'pv' | 'mp' | 'atk' | 'def' }
+export interface UpgradeIntent { stat: 'pv' | 'mp' | 'atk' | 'def' | 'skill'; skillId?: string }
 export interface QuestIntent { action: 'accept' | 'abandon' | 'turnin'; questId: string }
 export interface AdminIntent { key: string; action: string; args?: Record<string, unknown> }
 
@@ -256,6 +265,7 @@ export interface Snapshot {
     x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number
     inv: Record<string, number>; dead: boolean; respawnIn: number
     skillPoints: number; bonus: PlayerEnt['bonus']; effects: SnapEffect[]
+    skillLevels: Record<string, number>; os: EntityOs | null
     quests: QuestState[]
   }
 }

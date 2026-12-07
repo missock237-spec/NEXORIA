@@ -11,6 +11,7 @@ import { getRace } from '@/lib/game/races'
 import { getClass, EQUIPMENT_CATALOG } from '@/lib/game/classes'
 import { validateAppearance } from '@/lib/game/appearance-validation'
 import { computeStats } from '@/lib/game/stats'
+import { createPlayerOs } from '@/lib/game/entity-os'
 import { pickVillage, pickSpawnPoint, type VillageLoad } from '@/lib/game/assignment'
 import { MAX_CHARACTERS_PER_ACCOUNT } from '@/lib/game/config'
 import { VILLAGES } from '@/lib/game/villages'
@@ -84,6 +85,15 @@ export async function POST(req: NextRequest) {
     // ── 7. Génération des statistiques (serveur) ──────────────────────────
     const stats = computeStats(race.id, cls.id)
 
+    // ── 7bis. SYSTÈME D'EXPLOITATION ÉVOLUTIF — naissance du héros ────────
+    // Le moteur d'OS crée la fiche de naissance : niveau 1, attributs de
+    // départ, compétences de base TOUTES au niveau 1 (compétences communes
+    // + compétences de classe), équipement de base de la classe.
+    const heroOs = createPlayerOs(race.id, cls.id)
+    if (!heroOs) {
+      return NextResponse.json({ error: 'Archétype de héros inconnu' }, { status: 500 })
+    }
+
     // ── 8-10. Village de départ + point d'apparition (serveur, équilibré, déterministe) ──
     const characterSeed = randomBytes(16).toString('hex') // graine propre à CE personnage
     const grouped = await db.character.groupBy({
@@ -112,7 +122,7 @@ export async function POST(req: NextRequest) {
           appearanceJson: JSON.stringify(appearance),
           equipmentJson: JSON.stringify(expectedEquipment),
           statsJson: JSON.stringify(stats),
-          skillsJson: JSON.stringify(cls.skills),
+          skillsJson: JSON.stringify(heroOs), // fiche OS complète (compétences toutes au niveau 1)
           startingVillage: village.id,
           spawnPoint: spawn.id,
           positionJson: JSON.stringify({ x: spawn.x, z: spawn.z }),
@@ -150,7 +160,7 @@ export async function POST(req: NextRequest) {
         },
         spawn: { id: spawn.id },
         stats,
-        skills: cls.skills,
+        os: heroOs,
         equipment: expectedEquipment,
       },
       intro: {

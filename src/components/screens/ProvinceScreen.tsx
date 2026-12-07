@@ -22,6 +22,7 @@ export function ProvinceScreen() {
   const [portrait, setPortrait] = useState(false)
   const [showSkills, setShowSkills] = useState(false)
   const [showOffers, setShowOffers] = useState(false)
+  const [showOs, setShowOs] = useState(false)
   const [, force] = useState(0)
   const inputRef = useRef(playerInput)
   const cameraDragRef = useRef(0)
@@ -74,6 +75,7 @@ export function ProvinceScreen() {
       if (e.code === 'KeyA' && e.ctrlKey) attackRef.current?.(true)
       if (e.code === 'KeyC') setShowSkills((v) => !v)
       if (e.code === 'KeyJ') setShowOffers((v) => !v)
+      if (e.code === 'KeyF') setShowOs((v) => !v)
       if (e.code === 'Enter') setShowChat(true)
     }
     window.addEventListener('keydown', onKey)
@@ -243,6 +245,9 @@ export function ProvinceScreen() {
         <button onClick={() => setShowOffers((v) => !v)} className="rounded-sm border border-[#b8985c55] bg-[#0c0a14cc] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-[#d4b878] backdrop-blur-sm">
           Quêtes disponibles (J) {provinceNet.offers.length > 0 && `· ${provinceNet.offers.length}`}
         </button>
+        <button onClick={() => setShowOs((v) => !v)} className="rounded-sm border border-[#b8985c55] bg-[#0c0a14cc] px-3 py-1 text-[10px] font-black uppercase tracking-widest text-[#d4b878] backdrop-blur-sm">
+          Fiche OS (F)
+        </button>
       </div>
 
       {/* ── Panel compétences (mise à niveau PV/MP/ATK/DEF) ── */}
@@ -272,7 +277,89 @@ export function ProvinceScreen() {
                 </button>
               ))}
             </div>
+            {provinceNet.os && (
+              <div className="mt-3 border-t border-[#b8985c33] pt-2">
+                <div className="text-[10px] font-black uppercase tracking-widest text-[#8a80a0]">Évolution des compétences de base (OS)</div>
+                {provinceNet.os.skills.map((sk) => {
+                  const lvl = provinceNet.skillLevels[sk.id] ?? sk.level
+                  return (
+                    <div key={sk.id} className="mt-1 flex items-center gap-2 rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-2 py-1">
+                      <span className="min-w-[26px] rounded-sm bg-[#2a2038] px-1 text-center text-[10px] font-black text-[#ffe8a0]">n{lvl}</span>
+                      <span className="flex-1 text-[11px] text-[#e8d8b0]">{sk.name}</span>
+                      <button
+                        onClick={() => provinceNet.sendUpgrade('skill', sk.id)}
+                        disabled={(self?.skillPoints ?? 0) <= 0 || lvl >= 5}
+                        className="rounded-sm border border-[#d4b87855] px-2 text-[10px] font-black text-[#ffe8a0] active:scale-95 disabled:opacity-40"
+                      >
+                        +1
+                      </button>
+                    </div>
+                  )
+                })}
+                <p className="mt-1 text-[10px] text-[#8a80a0]">Toute compétence naît au niveau 1 — 1 point par niveau (max 5).</p>
+              </div>
+            )}
             <button onClick={() => setShowSkills(false)} className="mt-3 min-h-[36px] w-full rounded-sm border border-[#b8985c55] text-[10px] font-black uppercase tracking-widest text-[#d4b878]">Fermer</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Panel FICHE OS — le système d'exploitation évolutif du héros ── */}
+      {showOs && provinceNet.os && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowOs(false)}>
+          <div className="max-h-[78vh] w-[min(540px,92vw)] overflow-y-auto rounded-sm border border-[#b8985c66] bg-[#14101ecc] p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-black uppercase tracking-widest text-[#d4b878]">Fiche OS — naissance du héros</div>
+              <span className="rounded-sm bg-[#2a2038] px-2 py-0.5 text-[10px] font-black text-[#8ce8e0]">entity-os v{provinceNet.os.version}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#c8c0d8]">
+              <span className="font-bold text-[#ffe8a0]">{provinceNet.os.label}</span>
+              <span className="rounded-sm bg-[#1c2a1c] px-1.5 py-0.5 text-[10px] font-black text-[#7ad87a]">NIVEAU {self?.level ?? provinceNet.os.level} · né au niveau {provinceNet.os.level}</span>
+              <span className="text-[#8a80a0]">{provinceNet.os.archetype}</span>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              {([['force', 'Force'], ['agilite', 'Agilité'], ['vitalite', 'Vitalité'], ['esprit', 'Esprit'], ['intelligence', 'Intelligence'], ['chance', 'Chance']] as const).map(([k, lbl]) => (
+                <div key={k} className="rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-2 py-1">
+                  <div className="text-[9px] uppercase tracking-wider text-[#8a80a0]">{lbl}</div>
+                  <div className="text-[13px] font-black text-[#e8d8b0]">{provinceNet.os!.attributes[k] ?? '—'}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 grid grid-cols-5 gap-1.5 text-center">
+              {[['PV', provinceNet.os.derived.maxHp], ['MP', provinceNet.os.derived.maxMp], ['ATQ', provinceNet.os.derived.attaque], ['DÉF', provinceNet.os.derived.defense], ['VIT', provinceNet.os.derived.vitesse]].map(([lbl, val]) => (
+                <div key={String(lbl)} className="rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-1 py-1">
+                  <div className="text-[9px] uppercase tracking-wider text-[#8a80a0]">{lbl}</div>
+                  <div className="text-[12px] font-black text-[#e8d8b0]">{val}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 text-[10px] font-black uppercase tracking-widest text-[#8a80a0]">Compétences de base — toutes au niveau 1 à la naissance</div>
+            {provinceNet.os.skills.map((sk) => {
+              const lvl = provinceNet.skillLevels[sk.id] ?? sk.level
+              return (
+                <div key={sk.id} className="mt-1 flex items-start gap-2 rounded-sm border border-[#b8985c33] bg-[#0c0a14aa] px-2 py-1.5">
+                  <span className="min-w-[26px] rounded-sm bg-[#2a2038] px-1 text-center text-[11px] font-black text-[#ffe8a0]">n{lvl}</span>
+                  <div className="flex-1">
+                    <div className="text-[11px] font-bold text-[#e8d8b0]">{sk.name} <span className="text-[9px] font-normal text-[#8a80a0]">· {sk.category}</span></div>
+                    <div className="text-[10px] leading-snug text-[#c8c0d8]">{sk.description}</div>
+                  </div>
+                  <button
+                    onClick={() => provinceNet.sendUpgrade('skill', sk.id)}
+                    disabled={(self?.skillPoints ?? 0) <= 0 || lvl >= 5}
+                    className="rounded-sm border border-[#d4b87855] px-2 py-0.5 text-[10px] font-black text-[#ffe8a0] active:scale-95 disabled:opacity-40"
+                  >
+                    évoluer
+                  </button>
+                </div>
+              )
+            })}
+            <div className="mt-3 text-[10px] font-black uppercase tracking-widest text-[#8a80a0]">Équipement de base fourni par l'OS</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {provinceNet.os.equipment.map((eq) => (
+                <span key={eq.id} className="rounded-sm border border-[#b8985c44] bg-[#0c0a14aa] px-1.5 py-0.5 text-[10px] text-[#e8d8b0]">{eq.name} <span className="text-[8px] text-[#8a80a0]">· {eq.slot}</span></span>
+              ))}
+            </div>
+            <button onClick={() => setShowOs(false)} className="mt-3 min-h-[36px] w-full rounded-sm border border-[#b8985c55] text-[10px] font-black uppercase tracking-widest text-[#d4b878]">Fermer</button>
           </div>
         </div>
       )}

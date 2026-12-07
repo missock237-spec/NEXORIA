@@ -12,6 +12,8 @@ import {
   EVOLUTION, MINI_BOSS, MONSTER, MONSTER_VARIANTS, VILLAGE, WILD_ZONES,
 } from '../../../src/lib/game/province/world-data'
 import { loadMonsterStates, saveMonsterState } from '../persistence'
+import { OS_MONSTER_VARIANTS, createMonsterOs } from '../../../src/lib/game/entity-os'
+import type { EntityOs } from '../../../src/lib/game/entity-os'
 import type { MonsterEnt } from '../protocol'
 import type { GameServer } from '../GameServer'
 
@@ -44,11 +46,17 @@ export class MonsterService {
       if (st) {
         m.kills = st.kills
         m.evoStage = st.evoStage
+        if (st.os) m.os = st.os // la fiche OS survit au redémarrage
         if (st.evoStage > 0) this.applyEvolvedStats(m, st.evoStage, true)
       }
     }
+    // Toute bête sans fiche (sémis initial antérieur) reçoit sa naissance OS
+    for (const m of this.gs.monsters.values()) {
+      if (!m.os) this.attachOs(m)
+    }
     const evolved = [...this.gs.monsters.values()].filter((m) => m.evoStage > 0).length
     if (evolved) console.log(`[monstres] ${evolved} monstre(s) évolué(s) restauré(s) depuis la base`)
+    console.log(`[os] ${this.gs.monsters.size} fiches OS de monstres actives (toutes nées niveau 1)`)
   }
 
   tick(dt: number, now: number) {
@@ -80,25 +88,48 @@ export class MonsterService {
     const z = zone.z + Math.sin(a) * rr
     const v = weightedVariant()
     const id = `mon_wild_${Date.now()}_${Math.floor(Math.random() * 1000)}`
-    const level = MONSTER.level + v.levelDelta
+    // NAISSANCE PAR L'OS ÉVOLUTIF : attributs de départ dérivés de la fiche,
+    // compétences instinctives toutes au niveau 1.
+    const os = createMonsterOs(
+      MONSTER.typeId,
+      v.prefix,
+      {
+        maxHp: Math.round(MONSTER.hp * v.hpMult), maxMp: 0,
+        attaque: Math.round(MONSTER.damage * v.dmgMult),
+        defense: 2, vitesse: MONSTER.speed * v.spdMult,
+      },
+      v.prefix.toLowerCase(),
+    )
     const m: MonsterEnt = {
       id, spawnId: null, typeId: MONSTER.typeId, name: v.prefix,
-      level,
-      hp: Math.round(MONSTER.hp * v.hpMult), maxHp: Math.round(MONSTER.hp * v.hpMult),
-      damage: Math.round(MONSTER.damage * v.dmgMult), speed: MONSTER.speed * v.spdMult,
+      level: os.level,
+      hp: os.derived.maxHp, maxHp: os.derived.maxHp,
+      damage: os.derived.attaque, speed: os.derived.vitesse,
       x, z, homeX: x, homeZ: z,
       state: 'idle', targetKind: null, targetId: null, lastAttackAt: 0,
       dead: false, respawnAt: 0, raider: false, eventId: null,
-      kills: 0, evoStage: 0, affinity: v.affinity, dirty: false,
+      kills: 0, evoStage: 0, affinity: v.affinity, os, dirty: false,
     }
     this.gs.monsters.set(id, m)
+    console.log(`[os] naissance : ${m.name} — niveau ${m.level}, ${os.skills.length} compétences de base (${os.skills.map((sk) => `n${sk.level}`).join(', ')})`)
     return m
+  }
+
+  /** Fiche OS d'un monstre existant (spawn fixe, mini-boss) — déterministe. */
+  attachOs(m: MonsterEnt): EntityOs {
+    const derived = m.typeId === 'colosse' || m.id.startsWith('mon_boss')
+      ? { maxHp: MINI_BOSS.hp, maxMp: 0, attaque: MINI_BOSS.damage, defense: 10, vitesse: MINI_BOSS.speed }
+      : { maxHp: MONSTER.hp, maxMp: 0, attaque: MONSTER.damage, defense: 2, vitesse: MONSTER.speed }
+    const os = createMonsterOs(m.typeId, m.typeId === 'colosse' ? 'Colosse de Pierre' : m.name, derived)
+    m.os = os
+    m.level = os.level // TOUTES les entités naissent au niveau 1
+    return os
   }
 
   /** Un monstre (ou un de ses congénères ?) a abattu une victime — compteur + persistance. */
   onMonsterKill(m: MonsterEnt) {
     m.kills++
-    if (this.hasStableId(m)) saveMonsterState({ id: m.id, kills: m.kills, evoStage: m.evoStage })
+    if (this.hasStableId(m)) saveMonsterState({ id: m.id, kills: m.kills, evoStage: m.evoStage, os: m.os })
   }
 
   /** Id stable = survive au redémarrage (point d'apparition fixe ou mini-boss). */
@@ -128,7 +159,7 @@ export class MonsterService {
     m.targetKind = null
     m.targetId = null
     m.dirty = true
-    saveMonsterState({ id: m.id, kills: m.kills, evoStage: m.evoStage })
+    saveMonsterState({ id: m.id, kills: m.kills, evoStage: m.evoStage, os: m.os })
     this.gs.broadcast('monster_evolved', { id: m.id, name: m.name, level: m.level, stage: m.evoStage })
     this.gs.broadcast('toast', {
       msg: `⚠ ${m.name} vient d'ÉVOLUER (${trigger}) ! Ses capacités bondissent de 30 %.`,
@@ -148,6 +179,16 @@ export class MonsterService {
     m.speed = base.speed * factor
     m.level = base.level + 2 * stage
     m.name = stage > 0 && !m.name.includes('Évolué') ? `${m.name} Évolué` : m.name
+    // La fiche OS suit l'évolution : capacités dérivées ×1.3^stade (les
+    // COMPÉTENCES gardent leur niveau acquis — c'est l'évolution du corps)
+    if (m.os) {
+      m.os.derived = {
+        maxHp: m.maxHp, maxMp: m.os.derived.maxMp,
+        attaque: m.damage, defense: m.os.derived.defense, vitesse: m.speed,
+      }
+      m.os.label = m.name
+      if (!silent) saveMonsterState({ id: m.id, kills: m.kills, evoStage: m.evoStage, os: m.os })
+    }
     void silent
   }
 

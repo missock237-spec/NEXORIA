@@ -8,6 +8,8 @@ import {
   MOVE, SPAWN_POINTS, TIME_SCALE, UPGRADES, WORLD_ID, heightAt,
 } from '../../src/lib/game/province/world-data'
 import { computeStats, xpForNextLevel } from '../../src/lib/game/stats'
+import { createPlayerOs } from '../../src/lib/game/entity-os'
+import type { EntityOs } from '../../src/lib/game/entity-os'
 import type {
   AdminIntent, AttackIntent, ChatIntent, DepositIntent, InteractIntent,
   MonsterEnt, MoveIntent, PlayerEnt, ProjectEnt, QuestIntent, Snapshot, UpgradeIntent,
@@ -90,7 +92,7 @@ export class GameServer {
         x: sp.x, z: sp.z, homeX: sp.x, homeZ: sp.z,
         state: 'idle', targetKind: null, targetId: null, lastAttackAt: 0,
         dead: false, respawnAt: 0, raider: false, eventId: null,
-        kills: 0, evoStage: 0, affinity: null, dirty: false,
+        kills: 0, evoStage: 0, affinity: null, os: null, dirty: false,
       })
     }
     // Mini-boss (état persistant : mort tant que respawnAt n'est pas atteint)
@@ -103,7 +105,7 @@ export class GameServer {
         state: 'idle', targetKind: null, targetId: null, lastAttackAt: 0,
         dead: !this.dungeon.bossAlive, respawnAt: this.dungeon.bossRespawnAt,
         raider: false, eventId: null,
-        kills: 0, evoStage: 0, affinity: null, dirty: false,
+        kills: 0, evoStage: 0, affinity: null, os: null, dirty: false,
       })
       this.dungeon.bossAlive = !this.monsters.get(`mon_${MINI_BOSS.id}`)!.dead
     }
@@ -217,6 +219,18 @@ export class GameServer {
       const saved = await prisma.provinceState.findUnique({ where: { characterId } })
       const spawn = pick(SPAWN_POINTS)
       const bonus = saved ? (JSON.parse(saved.bonusJson) as PlayerEnt['bonus']) : { pv: 0, mp: 0, atk: 0, def: 0 }
+      const skillLevels = saved ? (JSON.parse(saved.skillLevelsJson || '{}') as Record<string, number>) : {}
+      // Fiche OS du joueur : lue depuis skillsJson, ou rétro-générée (naissances antérieures au moteur)
+      let os: EntityOs | null = null
+      try {
+        const parsed = JSON.parse(char.skillsJson) as EntityOs
+        if (parsed?.engine === 'entity-os') os = parsed
+      } catch { os = null }
+      if (!os) {
+        os = createPlayerOs(char.race, char.class)
+        void prisma.character.update({ where: { id: characterId }, data: { skillsJson: JSON.stringify(os) } }).catch(() => {})
+        console.log(`[os] rétro-génération fiche OS du joueur ${char.name} (naissance niveau 1)`)
+      }
       const baseMaxHp = stats.maxHp + (saved?.level ? (saved.level - 1) * 14 : 0) + bonus.pv * UPGRADES.pv.per
       const baseMaxMp = stats.maxMp + bonus.mp * UPGRADES.mp.per
       p = {
@@ -233,6 +247,8 @@ export class GameServer {
         discoveries: saved ? (JSON.parse(saved.discoveriesJson) as string[]) : [],
         skillPoints: saved?.skillPoints ?? 0,
         bonus,
+        os,
+        skillLevels,
         effects: [],
         deaths: saved?.deaths ?? 0, kills: saved?.kills ?? 0,
         dead: false, respawnAt: 0, lastSeq: 0, lastAttackAt: 0, lastSkillAt: 0,
@@ -256,6 +272,7 @@ export class GameServer {
         hp: p.hp, maxHp: p.maxHp, mp: p.mp, maxMp: p.maxMp,
         gold: p.gold, inventory: p.inventory, quests: p.quests,
         skillPoints: p.skillPoints, bonus: p.bonus, effects: p.effects,
+        os: p.os, skillLevels: p.skillLevels,
         atk: Math.round(p.atk), def: Math.round(p.def),
         x: p.x, z: p.z, dead: p.dead,
       },
@@ -349,7 +366,26 @@ export class GameServer {
       this.sendToPlayer(p, 'toast', { msg: 'Aucun point de compétence — montez de niveau !', kind: 'warning' })
       return
     }
-    const conf = UPGRADES[u.stat]
+    if (u.stat === 'skill') {
+      // ÉVOLUTION OS : monter une compétence de base au niveau suivant (1 pt / niveau)
+      const skill = p.os?.skills.find((sk) => sk.id === u.skillId)
+      if (!skill) {
+        this.sendToPlayer(p, 'toast', { msg: 'Compétence inconnue.', kind: 'error' })
+        return
+      }
+      const cur = p.skillLevels[skill.id] ?? skill.level
+      if (cur >= 5) {
+        this.sendToPlayer(p, 'toast', { msg: `${skill.name} est déjà maîtrisée (niveau 5).`, kind: 'info' })
+        return
+      }
+      p.skillPoints--
+      p.skillLevels[skill.id] = cur + 1
+      p.dirty = true
+      this.sendToPlayer(p, 'upgraded', { stat: 'skill', skillPoints: p.skillPoints, bonus: p.bonus, maxHp: p.maxHp, maxMp: p.maxMp, atk: Math.round(p.atk), def: Math.round(p.def), skillLevels: p.skillLevels })
+      this.sendToPlayer(p, 'toast', { msg: `Compétence évoluée : ${skill.name} passe au niveau ${cur + 1}. (${p.skillPoints} point(s) restant(s))`, kind: 'level' })
+      return
+    }
+    const conf = UPGRADES[u.stat as 'pv' | 'mp' | 'atk' | 'def']
     if (!conf) return
     p.skillPoints--
     switch (u.stat) {
@@ -539,6 +575,37 @@ export class GameServer {
         }
         break
       }
+      case 'os_dump': {
+        // Inspection du système d'exploitation évolutif
+        const monsters = [...this.monsters.values()]
+        const npcsAll = [...this.npcs.values()]
+        const playersAll = [...this.players.values()]
+        socket.emit('admin_result', { action: 'os_dump', data: {
+          version: 'entity-os',
+          monsters: {
+            total: monsters.length, withOs: monsters.filter((m) => m.os).length,
+            bornLevelOne: monsters.filter((m) => m.os?.level === 1).length,
+            skillsLevelOne: monsters.every((m) => (m.os?.skills ?? []).every((sk) => sk.level === 1)),
+            sample: monsters.find((m) => m.os)?.os ? {
+              label: monsters.find((m) => m.os)!.os!.label,
+              level: monsters.find((m) => m.os)!.os!.level,
+              skills: monsters.find((m) => m.os)!.os!.skills.map((sk) => `${sk.name} (n${sk.level})`),
+              attributes: monsters.find((m) => m.os)!.os!.attributes,
+            } : null,
+          },
+          npcs: {
+            total: npcsAll.length, withOs: npcsAll.filter((n) => n.os).length,
+            bornLevelOne: npcsAll.filter((n) => n.os?.level === 1).length,
+            skillsLevelOne: npcsAll.every((n) => (n.os?.skills ?? []).every((sk) => sk.level === 1)),
+          },
+          players: {
+            total: playersAll.length, withOs: playersAll.filter((x) => x.os).length,
+            bornLevelOne: playersAll.filter((x) => x.os?.level === 1).length,
+            skillsLevelOne: playersAll.every((x) => (x.os?.skills ?? []).every((sk) => (x.skillLevels[sk.id] ?? sk.level) === 1 || sk.level === 1)),
+          },
+        } })
+        break
+      }
       case 'quest_offers': {
         socket.emit('admin_result', { action: 'quest_offers', data: { offers: this.quest.publicOffers() } })
         break
@@ -644,6 +711,7 @@ export class GameServer {
           xp: p.xp, gold: p.gold, inv: p.inventory, dead: p.dead,
           respawnIn: p.dead ? Math.max(0, (p.respawnAt - now) / 1000) : 0,
           skillPoints: p.skillPoints, bonus: p.bonus, quests: p.quests,
+          os: p.os, skillLevels: p.skillLevels,
           effects: p.effects.map((e) => ({ id: e.id, n: e.name, icon: e.icon, kind: e.kind, sec: Math.max(0, Math.round((e.until - now) / 1000)) })),
         },
       }

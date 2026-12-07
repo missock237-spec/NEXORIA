@@ -173,6 +173,7 @@ model Npc {
   faction         String   @default("village")
   lifeState       String   @default("ALIVE") // ALIVE | INJURED | DEAD
   memoryJson      String   @default("[]")    // mémoire Gen3ia (événements vécus)
+  osJson          String   @default("{}")    // fiche du système d'exploitation évolutif (OS des entités)
   isGuard         Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -279,6 +280,7 @@ model ProvinceState {
   kills           Int      @default(0)
   skillPoints     Int      @default(0)    // points de compétence non dépensés
   bonusJson       String   @default("{}") // {pv,mp,atk,def} — bonus achetés (mise à niveau)
+  skillLevelsJson String   @default("{}") // niveaux des compétences de base (OS : toutes à 1 à la naissance)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -289,5 +291,6 @@ model MonsterState {
   id        String   @id // id runtime du monstre (mon_ms_1, mon_boss_colosse…)
   kills     Int      @default(0)
   evoStage  Int      @default(0)
+  osJson    String   @default("{}") // fiche OS de la bête (attributs + compétences de base)
   updatedAt DateTime @updatedAt
 }

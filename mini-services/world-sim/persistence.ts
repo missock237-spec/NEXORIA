@@ -9,6 +9,8 @@ import {
   VILLAGE, WORLD_ID, heightAt,
 } from '../../src/lib/game/province/world-data'
 import type { BuildingEnt, DungeonEnt, MonsterEnt, NpcEnt, PlayerEnt, ProjectEnt, WorldEventEnt, WorldStateEnt } from './protocol'
+import { createNpcOs } from '../../src/lib/game/entity-os'
+import type { EntityOs } from '../../src/lib/game/entity-os'
 
 export const prisma = new PrismaClient()
 // L'URL `file:./db/nexoria.db` du schéma est résolue par le client généré
@@ -87,8 +89,16 @@ export async function loadOrSeedWorld(): Promise<{
         lifeState: found.lifeState as NpcEnt['lifeState'],
         memory: JSON.parse(found.memoryJson) as string[],
         isGuard: found.isGuard, state: 'idle', timer: 0, targetId: null, lastAttackAt: 0,
-        inside: false, griefUntil: 0, dirty: false, deadAt: 0,
+        inside: false, griefUntil: 0, dirty: false, deadAt: 0, os: null,
       })
+      // OS ÉVOLUTIF : fiche rechargée, ou rétro-générée pour les PNJ antérieurs au moteur
+      if (found.osJson && found.osJson !== '{}') {
+        npcs.get(def.id)!.os = JSON.parse(found.osJson) as EntityOs
+      } else {
+        const os = createNpcOs(found.profession, found.isGuard, found.hp, found.race)
+        npcs.get(def.id)!.os = os
+        void prisma.npc.update({ where: { id: def.id }, data: { osJson: JSON.stringify(os) } }).catch(() => {})
+      }
     } else if (!found) {
       await prisma.npc.create({
         data: {
@@ -97,7 +107,7 @@ export async function loadOrSeedWorld(): Promise<{
           familyJson: JSON.stringify(def.family), personalityJson: JSON.stringify(def.personality),
           x: def.x, z: def.z, homeX, homeZ, workX, workZ,
           hp: def.hp, maxHp: def.hp, faction: def.faction, isGuard: def.isGuard,
-          lifeState: 'ALIVE', memoryJson: '[]',
+          lifeState: 'ALIVE', memoryJson: '[]', osJson: JSON.stringify(createNpcOs(def.profession, def.isGuard, def.hp, def.race)),
         },
       })
       npcs.set(def.id, {
@@ -106,9 +116,10 @@ export async function loadOrSeedWorld(): Promise<{
         x: def.x, z: def.z, homeX, homeZ, workX, workZ,
         hp: def.hp, maxHp: def.hp, level: 1, faction: def.faction, lifeState: 'ALIVE',
         memory: [], isGuard: def.isGuard, state: 'idle', timer: 0, targetId: null, lastAttackAt: 0,
-        inside: false, griefUntil: 0, dirty: false, deadAt: 0,
+        inside: false, griefUntil: 0, dirty: false, deadAt: 0, os: null,
       })
-      console.log('[persist] PNJ semé:', def.id, def.name)
+      npcs.get(def.id)!.os = createNpcOs(def.profession, def.isGuard, def.hp, def.race)
+      console.log('[persist] PNJ semé:', def.id, def.name, `— OS v${npcs.get(def.id)!.os.version} (niveau 1, ${npcs.get(def.id)!.os.skills.length} compétences de base)`)
     }
   }
 
@@ -202,6 +213,7 @@ export async function flushDirty(
         data: {
           x: n.x, z: n.z, hp: n.hp, lifeState: n.lifeState,
           memoryJson: JSON.stringify(n.memory.slice(-40)),
+          osJson: n.os ? JSON.stringify(n.os) : '{}',
         },
       }))
     if (done) {
@@ -292,17 +304,25 @@ export async function loadProvinceState(characterId: string): Promise<PlayerEnt[
 }
 
 // ── Monstres à id stable : kills + stade d'évolution persistent au redémarrage ──
-export async function loadMonsterStates(): Promise<Map<string, { kills: number; evoStage: number }>> {
+export async function loadMonsterStates(): Promise<Map<string, { kills: number; evoStage: number; os: EntityOs | null }>> {
   const rows = await prisma.monsterState.findMany()
-  return new Map(rows.map((r) => [r.id, { kills: r.kills, evoStage: r.evoStage }]))
+  return new Map(rows.map((r) => [
+    r.id,
+    {
+      kills: r.kills,
+      evoStage: r.evoStage,
+      os: r.osJson && r.osJson !== '{}' ? (JSON.parse(r.osJson) as EntityOs) : null,
+    },
+  ]))
 }
 
-export function saveMonsterState(m: { id: string; kills: number; evoStage: number }): void {
+export function saveMonsterState(m: { id: string; kills: number; evoStage: number; os: EntityOs | null }): void {
+  const osJson = m.os ? JSON.stringify(m.os) : '{}'
   void writeSafe(`monsterState:${m.id}`, () =>
     prisma.monsterState.upsert({
       where: { id: m.id },
-      create: { id: m.id, kills: m.kills, evoStage: m.evoStage },
-      update: { kills: m.kills, evoStage: m.evoStage },
+      create: { id: m.id, kills: m.kills, evoStage: m.evoStage, osJson },
+      update: { kills: m.kills, evoStage: m.evoStage, osJson },
     }))
 }
 

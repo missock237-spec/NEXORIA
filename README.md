@@ -56,9 +56,22 @@ le monde à neuf : `bun scripts/reset_dev_world.ts`.
 
 Tests :
 ```bash
-bun scripts/test_world_sim.mjs       # monde persistant — 70 assertions
+bun scripts/test_world_sim.mjs       # monde persistant — 83 assertions
 python3 scripts/test_arenas_api.py   # arènes & anti-triche — 40 assertions (jeu web lancé)
 ```
+
+## Système d'exploitation évolutif du monde (Entity OS) — moteur central
+
+**`src/lib/game/entity-os.ts`** est désormais LE moteur qui crée le monde en continu. Toute entité de NEXORIA — monstre, PNJ ou joueur — naît par ses trois fonctions de naissance (`createMonsterOs`, `createNpcOs`, `createPlayerOs`) :
+
+- **Tout démarre au niveau 1** : aucune entité pré-faite ; le niveau supérieur s'acquiert ensuite (évolution).
+- **Attributs de départ** (force, agilité, vitalité, esprit, intelligence, chance) + capacités dérivées (PV, mana, attaque, défense, vitesse) générés par l'OS — les stats des monstres sont désormais ISSUES de leur fiche, plus des constantes dispersées.
+- **Compétences de base — TOUTES au niveau 1** : communes (Endurance, Perception) + de classe (3 par classe de joueur) + de métier (forgeron, garde, fermier, marchand, aubergiste, apothicaire, ancien, tisserand, ermite) + instinctives (Morsure, Rugissement, Instinct de chasse…).
+- **Équipement de base** : équipement de départ de la classe (joueurs), outillage d'archétype (PNJ), armes naturelles (monstres) — tout de tier « base ».
+- **Monde en continu** : le spawner de monstres sauvages, les raiders d'invasion, les nouveau-venus remplaçant un défunt, et la création de héros passent tous par l'OS (naissances journalisées `[os] naissance…`). Les fiches survivent aux redémarrages (`Npc.osJson`, `MonsterState.osJson`, `Character.skillsJson`) ; les PNJ antérieurs au moteur sont rétro-générés au chargement.
+- **Évolution des compétences** : chaque niveau accorde 2 points de compétence — un point fait passer une compétence de base du niveau N au N+1 (max 5), en plus des améliorations de PV/MP/attaque/défense.
+- **Fiche OS en jeu** (touche **F** en Province) : archétype, niveau de naissance, attributs, capacités dérivées, compétences avec leurs niveaux et boutons d'évolution, équipement de base, version du moteur.
+- **Inspection** : commande GM `os_dump` (couverture des fiches, invariant « né niveau 1 », compétences toutes à n1) — vérifiée par la suite de tests.
 
 ## Systèmes de jeu (mise à jour « Quêtes, monstres & progression »)
 

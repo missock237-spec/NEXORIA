@@ -29,6 +29,19 @@ export interface NetChat { from: string; text: string; at: number }
 export interface NetToast { msg: string; kind: string; at: number }
 export interface NetEvent { id: string; type: string; title: string; description: string; zone: string; status: string; startedAt: number; endedAt: number | null; consequences: string[]; participants: string[] }
 export interface NetEffect { id: string; n: string; icon: string; kind: 'buff' | 'debuff'; sec: number }
+export interface NetOsSkill { id: string; name: string; description: string; category: string; level: number }
+export interface NetOs {
+  engine: string
+  version: number
+  kind: string
+  archetype: string
+  label: string
+  level: number
+  attributes: Record<string, number>
+  derived: { maxHp: number; maxMp: number; attaque: number; defense: number; vitesse: number }
+  skills: NetOsSkill[]
+  equipment: { id: string; name: string; slot: string; tier: string }[]
+}
 export interface NetQuest { id: string; kind: string; rank?: string; title?: string; targetName: string; need: number; have: number; rewardGold: number; rewardXp: number; done: boolean }
 export interface NetOffer { id: string; rank: string; kind: string; title: string; description: string; giverName: string; need: number; targetName: string; rewardGold: number; rewardXp: number; rewardProsperity: number; rewardEffect?: string | null; sec: number }
 export interface NetSelf {
@@ -48,6 +61,8 @@ export interface NetSelf {
   quests: NetQuest[]
   skillPoints: number
   bonus: { pv: number; mp: number; atk: number; def: number }
+  os: NetOs | null
+  skillLevels: Record<string, number>
   atk?: number
   def?: number
   dead: boolean
@@ -77,6 +92,8 @@ class ProvinceNetwork {
   dialogue: { npcId: string; name: string; lines: string[]; offers?: { id: string; rank: string; title: string; description: string; rewardGold: number; rewardXp: number }[] } | null = null
   offers: NetOffer[] = []
   effects: NetEffect[] = []
+  os: NetOs | null = null
+  skillLevels: Record<string, number> = {}
   lootBanner: { gold: number; drops: string[]; from: string; at: number } | null = null
   levelUp: { level: number; at: number } | null = null
   deathAt = 0
@@ -151,6 +168,8 @@ class ProvinceNetwork {
         this.status = 'online'
         this.pendingCharacterId = null
         this.self = w.self
+        this.os = w.self.os ?? null
+        this.skillLevels = w.self.skillLevels ?? {}
         this.selfX = w.self.x
         this.selfZ = w.self.z
         this.world = w.world
@@ -220,7 +239,7 @@ class ProvinceNetwork {
         this.offers = o.offers
       })
       socket.on('quest_completed', () => { /* récompenses annoncées par toast ; snapshot met à jour les quêtes */ })
-      socket.on('upgraded', (u: { skillPoints: number; bonus: NetSelf['bonus']; maxHp: number; maxMp: number; atk: number; def: number }) => {
+      socket.on('upgraded', (u: { stat: string; skillPoints: number; bonus: NetSelf['bonus']; maxHp: number; maxMp: number; atk: number; def: number; skillLevels?: Record<string, number> }) => {
         if (!this.self) return
         this.self.skillPoints = u.skillPoints
         this.self.bonus = u.bonus
@@ -228,6 +247,7 @@ class ProvinceNetwork {
         this.self.maxMp = u.maxMp
         this.self.atk = u.atk
         this.self.def = u.def
+        if (u.skillLevels) this.skillLevels = u.skillLevels
       })
       socket.on('npc_died', (n: { id: string }) => {
         const npc = this.npcs.get(n.id)
@@ -256,6 +276,7 @@ class ProvinceNetwork {
       x: number; z: number; hp: number; mhp: number; mp: number; mmp: number; xp: number; gold: number
       inv: Record<string, number>; dead: boolean; respawnIn: number
       skillPoints: number; bonus: NetSelf['bonus']; effects: NetEffect[]; quests: NetQuest[]
+      os: NetOs | null; skillLevels: Record<string, number>
     }
     buildings?: NetBuilding[]
     projects?: NetProject[]
@@ -276,6 +297,8 @@ class ProvinceNetwork {
       this.self.skillPoints = s.self.skillPoints
       this.self.bonus = s.self.bonus
       this.self.quests = s.self.quests
+      this.os = s.self.os ?? null
+      this.skillLevels = s.self.skillLevels ?? {}
       this.effects = s.self.effects
       this.respawnIn = s.self.respawnIn
       if (s.self.dead) this.deathAt = this.deathAt || Date.now()
@@ -388,9 +411,9 @@ class ProvinceNetwork {
     if (!this.ready) return
     this.socket!.emit('work', { buildingId })
   }
-  sendUpgrade(stat: 'pv' | 'mp' | 'atk' | 'def') {
+  sendUpgrade(stat: 'pv' | 'mp' | 'atk' | 'def' | 'skill', skillId?: string) {
     if (!this.ready) return
-    this.socket!.emit('upgrade', { stat })
+    this.socket!.emit('upgrade', skillId ? { stat, skillId } : { stat })
   }
   sendQuestAction(action: 'accept' | 'abandon' | 'turnin', questId: string) {
     if (!this.ready) return

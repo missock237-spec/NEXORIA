@@ -4,6 +4,7 @@
 // un PNJ mort ne respawn JAMAIS. Ses conséquences persistent dans le monde.
 
 import { DAY_LENGTH_S, NPC_REPLACEMENT, TIME_SCALE, VILLAGE } from '../../../src/lib/game/province/world-data'
+import { createNpcOs } from '../../../src/lib/game/entity-os'
 import { prisma, writeSafe } from '../persistence'
 import type { MonsterEnt, NpcEnt } from '../protocol'
 import type { GameServer } from '../GameServer'
@@ -361,13 +362,16 @@ export class NpcService {
     const workX = workB ? workB.x + 2 : dead.x
     const workZ = workB ? workB.z + 2 : dead.z
     const hp = isGuard ? 110 : 60
+    // NAISSANCE PAR L'OS ÉVOLUTIF : le nouveau venu démarre niveau 1 avec les
+    // compétences de base de son métier (toutes au niveau 1) et son outillage.
+    const os = createNpcOs(dead.profession, isGuard, hp, 'humain')
     const ent: NpcEnt = {
       id, name, race: 'humain', age,
       profession: dead.profession, buildingId: dead.buildingId, homeId: dead.homeId,
       family: [], personality: { prudent: true },
       x: VILLAGE.x, z: VILLAGE.z, homeX, homeZ, workX, workZ,
-      hp, maxHp: hp, level: 1, faction: 'village',
-      lifeState: 'ALIVE',
+      hp: os.derived.maxHp, maxHp: os.derived.maxHp, level: os.level, faction: 'village',
+      lifeState: 'ALIVE', os,
       memory: [`arrivé(e) après la mort de ${dead.name} pour reprendre le métier de ${dead.profession ?? 'travailleur'}`],
       isGuard, state: 'idle', timer: 0, targetId: null, lastAttackAt: 0,
       inside: false, griefUntil: 0, dirty: true, deadAt: 0,
@@ -380,9 +384,10 @@ export class NpcService {
           buildingId: ent.buildingId, homeId: ent.homeId,
           familyJson: '[]', personalityJson: JSON.stringify(ent.personality),
           x: ent.x, z: ent.z, homeX, homeZ, workX, workZ,
-          hp, maxHp: hp, faction: 'village', isGuard,
+          hp: os.derived.maxHp, maxHp: os.derived.maxHp, faction: 'village', isGuard,
           lifeState: 'ALIVE',
           memoryJson: JSON.stringify(ent.memory),
+          osJson: JSON.stringify(os),
         },
       }))
     this.gs.broadcast('npc_arrived', { id, name, profession: ent.profession, replaces: dead.name })
@@ -391,7 +396,7 @@ export class NpcService {
       kind: 'info',
     })
     this.gs.broadcast('chat', { from: 'Système', text: `${name} s'installe à Solmère et reprend le métier de ${dead.profession ?? 'travailleur'}.`, at: Date.now() })
-    console.log(`[permadeath] nouveau PNJ : ${name} (${ent.profession}) remplace ${dead.name}`)
+    console.log(`[os] naissance PNJ : ${name} (${ent.profession}) — niveau ${ent.level}, ${os.skills.length} compétences de base au niveau 1`)
   }
 
   // Les PNJ ne quittent jamais la province : garde-fou anti-dérive Gen3ia
